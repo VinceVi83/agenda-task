@@ -17,10 +17,9 @@ import threading
 import functools
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-from common.conf_manager import cfg, setup_logging, Utils
+from common.conf_manager import cfg, Utils
 from common.llm_client import llm
 import logging
-setup_logging()
 logger = logging.getLogger(__name__)
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
@@ -520,7 +519,7 @@ if __name__ == "__main__":
     uvicorn.run(
         app,
         host="0.0.0.0", 
-        port=cfg.system.port,
+        port=cfg.common.agenda_task.port,
         ssl_keyfile=cfg.system.key_pem,
         ssl_certfile=cfg.system.cert_pem,
         log_config=None

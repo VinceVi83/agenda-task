@@ -11,9 +11,8 @@ import requests
 import glob
 import os
 
-from common.conf_manager import cfg, setup_logging
+from common.conf_manager import cfg
 import logging
-setup_logging()
 logger = logging.getLogger(__name__)
 
 
@@ -114,9 +113,9 @@ def run_pytest_tests(test_num=None, load_test=False, parallel=False):
 def start_fastapi_server():
     try:
         try:
-            response = requests.get(f'http://localhost:{cfg.system.port}', timeout=1)
+            response = requests.get(f'http://localhost:{cfg.common.agenda_task.port}', timeout=1)
             if response.status_code == 200:
-                logger.info(f"⚠️  Found existing server on port {cfg.system.port}, attempting to kill it...")
+                logger.info(f"⚠️  Found existing server on port {cfg.common.agenda_task.port}, attempting to kill it...")
                 import psutil
                 for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
                     try:
@@ -145,7 +144,7 @@ def start_fastapi_server():
             logger.info(f"❌ Server failed to start. Error: {error_output}")
             return None
         try:
-            response = requests.get(f'http://localhost:{cfg.system.port}', timeout=2)
+            response = requests.get(f'http://localhost:{cfg.common.agenda_task.port}', timeout=2)
             if response.status_code == 200:
                 logger.info("✅ FastAPI server started successfully and responding")
                 return process

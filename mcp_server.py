@@ -1,11 +1,10 @@
 import subprocess
 from fastmcp import FastMCP
 from datetime import datetime
-from common.conf_manager import cfg, Utils, setup_logging
+from common.conf_manager import cfg, Utils
 
 import logging
 logger = logging.getLogger(__name__)
-setup_logging()
 mcp = FastMCP("My Super Server")
 
 @mcp.tool()

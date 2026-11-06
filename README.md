@@ -1,158 +1,117 @@
 # Scheduler API & Service Orchestrator
 
-## Project Summary
-A lightweight task orchestrator with a FastAPI backend and Streamlit frontend. It features an APScheduler engine with an agenda-style calendar timeline, card/task monitoring and a backend script parser that extracts MCP tools to schedule them or execute them in APScheduler engine.
+A Python task scheduler exposed through a FastAPI service, with a browser UI in `index.html`. It schedules one-time and cron-triggered tasks, indexes Python functions configured in `system.scripts`, and can discover tools from configured MCP servers over SSE.
 
----
+## Implemented features
 
-## Features
-The system offers granular and robust management of the task lifecycle:
-* **Automated Script Parsing & Tool Extraction:** Automatically scan and parse existing Python scripts to extract functions, making them instantly available for scheduling.
-* **Flexible Task Scheduling:** Easily schedule recurrent automated tasks (Cron-style) or one-off, punctual executions directly via an intuitive GUI.
-* **Granular Task Control (Micro-Management):** Take full control over your workload lifecycle with the ability to pause/resume tasks, skip specific executions, and apply temporary or permanent runtime modifications.
-* **Visual Monitoring & Timeline:** Keep track of your orchestrated services using an agenda-style calendar timeline and interactive task/card monitoring views.
+- FastAPI endpoints for health, task CRUD, pause/resume, one-time/cron scheduling, skip occurrences, temporary rescheduling, next execution, and scheduler configuration (`days_to_show`).
+- APScheduler-backed task execution and persisted task/function documentation JSON files in the configuration directory supplied by `common.conf_manager`.
+- Function documentation generated at startup by scanning Python files in `system.scripts`; MCP tools can also be queried from configured SSE servers.
+- Static browser UI served at `/gui` and system endpoints for available functions, log files.
+- An `/stt` audio-upload endpoint that forwards transcriptions to an MCP tool. This path depends on `common.llm_client` and an MCP server.
 
----
+## Requirements
 
-## Visual Interface
+- Python 3.10+
+- Directly imported third-party modules include FastAPI, Uvicorn, Pydantic, APScheduler, MCP client, FastMCP, `nest_asyncio`, and (for tests) pytest and requests.
 
-> **[Insert screenshot here]**
+## Run
 
-> **[Insert YouTube demo link here]**
+From the repository root, after initializing `common`, installing dependencies and making configuration available to the config manager:
 
----
+```bash
+python main.py
+```
 
-## Project Architecture
+### HTTP examples
 
-The project is designed modularly, separating the user interface, control API, scheduling engine, and utility scripts:
+The root endpoint is a health check. Loopback requests bypass Basic authentication in the current implementation:
+
+```bash
+curl -i http://127.0.0.1:18888/
+curl -i http://127.0.0.1:18888/tasks
+```
+
+Create a one-time task (replace the date with a future ISO timestamp and ensure `mcp_server.display` is present in the generated function index):
+
+```bash
+curl -i -X POST http://127.0.0.1:18888/tasks \
+  -H 'Content-Type: application/json' \
+  -d '{"id":"example-once","function":"mcp_server.display","trigger_type":"date","run_date":"<FUTURE_ISO_DATETIME>","args":["hello from the scheduler"]}'
+```
+
+For clients not on loopback or the implementation's exempt `192.168.0.0/16` range, requests require configured Basic credentials. The `/api/config` endpoint advertises an HTTPS URL, but `main.py` starts Uvicorn without TLS; do not infer working HTTPS from that response.
+
+### API endpoints in the source
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | Health check |
+| GET, POST | `/config` | Read/update the calendar `days_to_show` setting |
+| GET, POST | `/tasks` | List/create tasks |
+| PUT, DELETE | `/tasks/{task_id}` | Modify/remove a task |
+| POST | `/tasks/{task_id}/pause` or `/resume` | Pause/resume |
+| POST | `/tasks/{task_id}/reschedule` or `/reset-reschedule` | Temporary cron change/reset |
+| POST, DELETE | `/tasks/{task_id}/skip/{number}` | Add/remove a skip count |
+| GET | `/tasks/{task_id}/next-execution` | Read next scheduled time |
+| POST | `/tasks/instant` | Execute immediately |
+| POST | `/shutdown` | Shut down the scheduler |
+| GET | `/gui` | Serve `index.html` |
+| GET | `/functions`, `/function_docs.json` | Read function index |
+| GET | `/api/config` | Return UI API URL |
+| GET | `/logs`, `/logs/list` | Read configured log files/profiles |
+| POST | `/stt` | Upload audio for transcription and MCP dispatch |
+
+See the FastAPI application source for request models and response details. Authentication applies to these routes as implemented in `fast_api.py`.
+
+## Repository structure
 
 ```text
-├── main.py                    # Unified startup script (Backend + Frontend)
-├── fast_api.py                # REST API entry point (FastAPI)
-├── scheduler.py               # Task scheduling engine (APScheduler)
-├── config_loader.py           # Loads environment variables
-├── gui.py                     # User graphical interface (Streamlit legacy)
-├── index.html                 # User graphical interface
-├── mcp_server.py              # Server / Module containing test tasks (FastMCP)
-├── tests/conftest.py          # Integration tests suite (Pytest)
-├── tests/run_tests.py         # Integration tests suite (Pytest)
-├── tests/test_integration.py  # Integration tests suite (Pytest)
-├── tasks.json                 # Local database of registered scheduled tasks (generated)
-├── config.json                # Global configuration settings (generated)
-└── function_docs.json         # Index of functions executable by the scheduler (generated)
+.
+├── .gitmodules              # Declares required common/ submodule
+├── LICENSE                  # MIT license, 2026 Vincent NGUYEN
+├── README.md
+├── config_example.yaml      # Example settings, with comments/placeholders
+├── common/                  # Empty in supplied archive; populated by Git submodule
+├── fast_api.py              # FastAPI app, HTTP routes, STT endpoint
+├── index.html               # Browser interface served at /gui
+├── main.py                  # Starts the API through Uvicorn
+├── mcp_server.py            # Example FastMCP tools
+├── scheduler.py             # APScheduler integration, MCP/function loading
+└── tests/
+    ├── conftest.py
+    ├── run_tests.py         # Integration-test runner
+    └── test_integration.py
 ```
 
----
+`tasks.json`, `function_docs.json`, and `config.json` are read/written at runtime, not checked-in project files. The task and function index paths use `cfg.config_dir`; the scheduler's `config.json` is separately opened as a relative path in the current working directory.
 
-## Installation Guide
+## Extending with a task function or MCP server
 
-### Prerequisites
-* **Python 3.12** or later installed.
-* `pip` package manager.
+- **Static Python function:** add a public function to a `.py` file and list that file in `system.scripts`. `MCPManager` scans configured files with Python's AST and publishes documented function names such as `mcp_server.display`. Provide a docstring; argument documentation is extracted from an `Args:` section. Function execution/import behavior lives partly in `scheduler.py`; test additions in a controlled environment before scheduling side effects.
+- **MCP server:** add a server entry beneath `system.mcp_servers`, with a unique server identifier and `host`/`port` reachable by this application over the `/sse` endpoint. The code discovers tools on startup; no external service is included or started by this repository's `main.py`.
+- **Browser UI/API:** update `index.html` for UI changes or add routes/models in `fast_api.py`; scheduling behavior belongs in `scheduler.py`.
 
-### Step 1: Clone Repository
-Retrieve project files in your local workspace:
-```bash
-git clone <repository_url>
-cd <project_name>
-```
-### Step 2: Install Dependencies
-Install all required libraries using `pip`:
+## Tests
+
+The checked-in suite is integration-oriented and starts/contacts an API server; it is not a unit-only, isolated suite. From the repository root, after configuring the submodule and service settings:
 
 ```bash
-pip install fastapi uvicorn apscheduler streamlit requests pytest
-```
-### Step 3: Generate Index of Eligible Functions
-Before starting the scheduler, you must index Python functions you want to schedule. By default, the generator searches in mcp_server.py. Simply run python generate_function_docs.py command. This produces the function_docs.json file required for proper application operation.
-
----
-
-## Deployment
-
-### Local Execution (Development)
-To launch both FastAPI backend (port 8888) and Streamlit interface (port 8501) with a single command, run python main.py:
-* Graphical interface access: http://localhost:8501
-* API interactive documentation access (Swagger UI): http://localhost:8888/docs
-
-### Production Deployment (Systemd Service under Linux)
-To ensure the application runs in background and automatically restarts on crash or server reboot, create a Systemd service.
-
-1. Create /etc/systemd/system/scheduler.service file with following configuration:
-```bash
-[Unit]
-Description=Task Orchestration & Scheduling Service
-After=network.target
-
-[Service]
-Type=simple
-User=votre_utilisateur
-WorkingDirectory=/chemin/complet/vers/le/projet
-ExecStart=/chemin/complet/vers/votre/venv/bin/python main.py
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
+python tests/run_tests.py
 ```
 
-2. Enable and start service with commands:
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable scheduler.service
-sudo systemctl start scheduler.service
-```
+The runner also accepts test numbers `1`–`5`, `--load-test`, and `-p`/`--parallel` (the parallel path requires `psutil`). It can create/modify runtime task state, bind network ports, and clean temporary files. The tests were **not run** as part of this documentation update; no passing status is claimed.
 
----
+## Known limitations and unverified items
 
-## Available APIs List
+- The archive contains an empty `common/` directory despite `.gitmodules` declaring a submodule. `common.conf_manager`, `common.llm_client`, logging setup, `Utils`, configuration search paths, environment-variable handling and their defaults are consequently unavailable for inspection.
+- There is no dependency manifest, Dockerfile, CI configuration, `.env_template`, or function-doc generator in the supplied tree. The previous README's generator command, Streamlit frontend, generated `gui.py`/`config_loader.py` files and several claimed capabilities were stale or referenced absent files.
+- `main.py` imports several modules it does not use, and its frontend process variable is never started. The backend is the only process launched by this entry point.
+- The sample's `system.python_bin` and `multiroom.python_bin` are not read by the checked-in Python files. `discord` and `multiroom` settings may be used by `Utils` from the missing submodule; that cannot be verified.
+- `system.scripts` has a code fallback of an empty list; MCP server list access also falls back to empty. MCP host/port lookups fall back to `127.0.0.1`/`8001` in some paths. Requiredness/defaults of other settings depend on `common` and cannot be confirmed.
+- The API has permissive CORS settings and an authentication bypass for loopback and `192.168.0.0/16`. Assess exposure before deployment. Static service binding and the `/api/config` HTTPS URL do not establish TLS support when launched by `main.py`.
+- Fixed STT service settings (`/tmp/audio`, port `9501`, 25 MiB upload cap) are embedded in `fast_api.py`, not configurable through the supplied YAML.
 
-| Method | Endpoint | Tag | Description | Request (Body / Params) |
-| :--- | :--- | :--- | :--- | :--- |
-| **GET** | `/` | General | Check API health status. | *None* |
-| **POST** | `/shutdown` | General | Gracefully shuts down scheduler in background. | *None* |
-| **GET** | `/config` | Config | Retrieves active global configuration. | *None* |
-| **POST** | `/config` | Config | Updates number of days to display (`days_to_show`). | `{"days_to_show": int}` |
-| **GET** | `/tasks` | Tasks | Lists all scheduled persisted tasks. | *None* |
-| **POST** | `/tasks` | Tasks | Adds and schedules new task (`cron` or `date`). | JSON Model `Task` |
-| **PUT** | `/tasks/{task_id}` | Tasks | Modifies existing task. | JSON Model `Task` |
-| **DELETE** | `/tasks/{task_id}` | Tasks | Permanently removes a task from system. | *None* |
-| **POST** | `/tasks/{task_id}/pause` | Tasks | Temporarily suspends execution of a task. | *None* |
-| **POST** | `/tasks/{task_id}/resume` | Tasks | Resumes execution of previously suspended task. | *None* |
-| **POST** | `/tasks/{task_id}/reschedule` | Tasks | Sets temporary scheduling with expiration date. | `{"new_cron_params": dict, "end_date": str}` |
-| **POST** | `/tasks/{task_id}/reset-reschedule` | Tasks | Cancels rescheduling and restores original Cron. | *None* |
-| **POST** | `/tasks/{task_id}/skip/{number}` | Tasks | Adds or removes a skip occurrence number. | URL Parameter `number` (int) |
-| **DELETE** | `/tasks/{task_id}/skip/{number}` | Tasks | Manually removes specific skip entry. | URL Parameter `number` (int) |
-| **GET** | `/tasks/{task_id}/next-execution` | Tasks | Returns next execution date in ISO format. | *None* |
+## Credits and license
 
----
-
-## Testing Guide
-
-> **[Placeholder: Write your manual or automated testing instructions here.]**
-> 
-> *Example scenario to document:*
-> 1. *How to run integration tests suite with `pytest run_tests.py`.*
-> 2. *Example HTTP `curl` requests for manually creating a task via terminal.*
-> 3. *Expected behavior to observe in console during execution of a test task.*
-
-## Future Evolution Roadmap
-
-* **Global Configuration:**
-  * Dedicated GET/POST /config endpoints.
-  * Adjustment forms in index.html.
-
-* **Dynamic Python Scripts:**
-  * Runtime importation of external modules via system paths.
-  * Multi-file indexing with generate_function_docs.py.
-  * Strict signature and arguments validation.
-
-* **Local LLM (Ollama / Llama.cpp):**
-  * Reporting: Audit and diagnostic report on scheduler state.
-  * Management: Add, edit and remove tasks in natural language.
-
-* **Discord Bridge & Tier Services:**
-  * Endpoint POST /integrations/execute-action for immediate forced triggers.
-
-* **Debug & Force Update:**
-  * "Force Update" button with st.rerun() in UI.
-  * Endpoint POST /scheduler/reload all system.
+Copyright (c) 2026 Vincent NGUYEN. Distributed under the MIT License; see [`LICENSE`](LICENSE).

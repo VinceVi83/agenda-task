@@ -11,12 +11,11 @@ import asyncio
 import nest_asyncio
 from datetime import datetime
 from typing import Any, Dict, List
-from common.conf_manager import cfg, setup_logging
+from common.conf_manager import cfg
 from mcp import ClientSession
 from mcp.client.sse import sse_client
 
 import logging
-setup_logging()
 logger = logging.getLogger(__name__)
 
 @contextlib.contextmanager
@@ -34,7 +33,7 @@ def main():
     frontend_process = None
     try:
         backend_process = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "fast_api:app", "--host", "0.0.0.0", "--port", f'{cfg.system.port}'],
+            [sys.executable, "-m", "uvicorn", "fast_api:app", "--host", "0.0.0.0", "--port", f'{cfg.common.agenda_task.port}'],
             stdout=None,
             stderr=None
         )

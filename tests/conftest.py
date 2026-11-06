@@ -23,7 +23,7 @@ def pytest_runtest_call(item):
     with open(f"/tmp/perf_{item.name}.log", "w") as f:
         f.write(f"{duration:.2f}")
 
-API_BASE_URL = f'http://localhost:{cfg.system.port}'
+API_BASE_URL = f'http://localhost:{cfg.common.agenda_task.port}'
 TASKS_JSON = 'tasks.json'
 PARENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
