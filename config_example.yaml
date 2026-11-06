@@ -8,6 +8,4 @@ system:
         port: '12345'
 
 discord:
-  host: '127.0.0.1'
-  port: '18000'
   channel: agenda-task
