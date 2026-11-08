@@ -392,7 +392,7 @@ def serve_function_docs(_: str = Depends(check_credentials)):
 
 @app.get("/api/config", tags=["General"])
 def get_ui_config(username: str = Depends(check_credentials)):
-    return {"api_url": f"https://{SERVER_IP}:{cfg.system.port}"}
+    return {"api_url": f"https://{SERVER_IP}:{cfg.common.agenda_task.port}"}
 
 @app.get("/logs", tags=["System"])
 def get_system_logs(name: str = "Default", include: str = "", exclude: str = "", username: str = Depends(check_credentials)):

@@ -1,11 +1,15 @@
 system:
-  port: 18888
+  password: "<API_PASSWORD>"
+  python_bin: "<PYTHON_EXECUTABLE_PATH>"
+  key_pem: "<TLS_PRIVATE_KEY_PATH>"
+  cert_pem: "<TLS_CERTIFICATE_PATH>"
   scripts:
-    - mcp_server.py
+    - "mcp_server.py"
   mcp_servers:
-    - dllb-skill:
-        host: '127.0.0.1'
-        port: '12345'
-
+    - "<PLUGIN_ID>":
+        host: "<MCP_SERVER_HOST>"
+        port: "<MCP_SERVER_PORT>"
+  logfiles:
+    "<LOG_PROFILE_NAME>": "<LOG_FILE_PATH>"
 discord:
-  channel: agenda-task
+  channel: "<DISCORD_CHANNEL>"
