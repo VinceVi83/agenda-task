@@ -443,7 +443,10 @@ async def _stt_cleanup(path: str):
 
 def _stt_transcribe(audio_url: str) -> str:
     try:
-        result = llm.transcribe(audio_url)['content']
+        transcribed = llm.transcribe(audio_url)
+        if "error" in transcribed:
+            raise RuntimeError(transcribed["error"])
+        result = transcribed["content"]
         logger.info(f"Transcription result: {result}")
         fut = asyncio.run_coroutine_threadsafe(
             manager.call_tool("dllb-skill.call_ask", {"request_str": result}),
