@@ -1162,6 +1162,13 @@
             const argsContainer = row.querySelector('.subtask-args-container');
             const funcName = funcSelect.value;
             
+            // Preserve currently shown values when rebuilding without explicit data (options refresh).
+            const prevVals = {};
+            if (!subtaskData) {
+                argsContainer.querySelectorAll('.subtask-arg-input').forEach((inp, idx) => { prevVals['arg' + idx] = inp.value; });
+                argsContainer.querySelectorAll('.subtask-kwarg-input').forEach(inp => { prevVals['kw:' + inp.getAttribute('data-kwarg-name')] = inp.value; });
+            }
+            
             argsContainer.innerHTML = '';
             
             if (!funcName || !functionsData[funcName]) {
@@ -1186,6 +1193,8 @@
                 }
                 if (subtaskData && subtaskData.args && subtaskData.args[idx] !== undefined) {
                     defaultVal = String(subtaskData.args[idx]);
+                } else if (prevVals['arg' + idx] !== undefined) {
+                    defaultVal = prevVals['arg' + idx];
                 }
                 
                 const wrapper = document.createElement('div');
@@ -1213,6 +1222,8 @@
                 }
                 if (subtaskData && subtaskData.kwargs && subtaskData.kwargs[kwarg.name] !== undefined) {
                     defaultVal = String(subtaskData.kwargs[kwarg.name]);
+                } else if (prevVals['kw:' + kwarg.name] !== undefined) {
+                    defaultVal = prevVals['kw:' + kwarg.name];
                 }
                 
                 const wrapper = document.createElement('div');
