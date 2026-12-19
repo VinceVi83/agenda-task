@@ -11,7 +11,7 @@ Integration suite for the scheduler API plus a stdlib selftest. See [`../README.
 | `python tests/run_tests.py 6` | Single test by number (1-8) |
 | `python tests/run_tests.py -p` | All tests in parallel against one shared API process |
 | `python common/tests/test_all.py` | Master runner: discovers every part under one fractional bar |
-| `python -m pytest tests/test_gui.py --disable-server-fixture` | 15 Playwright GUI tests against the isolated test-mode instance (port 9510) |
+| `python -m pytest tests/test_gui.py --disable-server-fixture` | 16 Playwright GUI tests against the isolated test-mode instance (port 9510) |
 | `python tests/testmode_server.py` | Manual test-mode instance: browse `http://127.0.0.1:9510/gui` (Ctrl-C to stop) |
 
 When an API is already running on `system.port`, bypass the fixture:
@@ -74,6 +74,7 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 | 13 | `test_cron_permanent_edit_via_modal` | Permanent cron edit (minute, day of week) via PUT |
 | 14 | `test_oneshot_run_date_change_via_modal` | One-shot execution date changed via the edit modal |
 | 15 | `test_oneshot_cleanup_after_execution` | One-shot self-removes from tasks.json right after execution |
+| 16 | `test_modal_save_reachable_on_short_screen` | 720p viewport: modal scrolls internally, Save stays clickable |
 
 ### Scenario coverage (tasks.json verified)
 
