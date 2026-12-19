@@ -230,3 +230,27 @@ def test_pause_resume_via_ui(page, gui_server):
     page.locator(pause_selector).click()  # icon flipped to resume
     page.wait_for_function('tasksData.find(t => t.id === "gui_theme2_demo").status === "active"')
     assert _api_task(gui_server, 'gui_theme2_demo')['status'] == 'active'
+
+
+def test_modal_save_reachable_on_short_screen(page, gui_server):
+    # Regression: on a 720p screen the modal card must scroll internally so Save stays clickable.
+    task_id = f'gui_short_{str(uuid.uuid4())[:8]}'
+    page.set_viewport_size({'width': 1280, 'height': 720})
+    try:
+        page.locator('header button').click()
+        expect(page.locator('#taskModal')).to_be_visible()
+        page.locator('#t_id').fill(task_id)
+        page.locator('#t_trigger').select_option('date')
+        page.locator('#t_date').fill((datetime.now() + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'))
+        rows = page.locator('.subtask-row')
+        rows.nth(0).locator('.subtask-func').select_option(CFG_FUNCTION)
+        page.locator('button:has-text("Add Subtask")').click()
+        expect(rows).to_have_count(2)
+        rows.nth(1).locator('.subtask-func').select_option(CFG_FUNCTION)
+        page.locator('#modalForm button[type="submit"]').click()  # times out before the fix
+        expect(page.locator('#taskModal')).to_be_hidden()
+        page.wait_for_function(f'tasksData.some(t => t.id === "{task_id}")')
+        assert _api_task(gui_server, task_id) is not None
+        requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+    finally:
+        page.set_viewport_size({'width': 1440, 'height': 1600})

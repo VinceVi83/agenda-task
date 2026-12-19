@@ -67,6 +67,7 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 | 6 | `test_edit_theme_roundtrip` | Edit modal prefills theme, change it, Save, restore |
 | 7 | `test_delete_task_via_ui` | Delete button + confirm dialog |
 | 8 | `test_pause_resume_via_ui` | Pause then resume buttons, status verified through the API |
+| 9 | `test_modal_save_reachable_on_short_screen` | 720p viewport: modal scrolls internally, Save stays clickable |
 
 ## Conventions
 
