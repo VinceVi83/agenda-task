@@ -5,7 +5,7 @@ A FastAPI service and browser UI for managing scheduled Python tasks and MCP too
 ## Features
 - Schedule one-time and cron-triggered tasks.
 - Complex tasks: an ordered list of subtasks, each with a cumulative delay after the previous one.
-- Per-task UI themes (`theme1`, `theme2`, `hide`) with a theme filter in the header.
+- Per-task UI themes (`theme1`, `theme2`, `hide`) plus user-defined themes (name + color) managed from the header, with a theme filter.
 - List, update, remove, pause, resume, skip, and reschedule tasks.
 - Discover Python functions from configured scripts and tools from MCP SSE servers.
 - Serve a browser UI at `/gui`; provide task, function, log, and configuration endpoints.
@@ -27,6 +27,8 @@ A FastAPI service and browser UI for managing scheduled Python tasks and MCP too
 | POST | `/tasks/{task_id}/reschedule` or `/reset-reschedule` | Temporary cron change/reset |
 | POST, DELETE | `/tasks/{task_id}/skip/{number}` | Add/remove a skip count |
 | GET | `/tasks/{task_id}/next-execution` | Read next scheduled time |
+| GET, POST | `/themes` | List/create themes (built-in + user) |
+| DELETE | `/themes/{theme_id}` | Delete a user theme; affected tasks fall back to no theme |
 | POST | `/tasks/instant` | Execute immediately |
 | POST | `/shutdown` | Shut down the scheduler |
 | GET | `/gui` | Serve `index.html` |

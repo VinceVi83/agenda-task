@@ -143,6 +143,18 @@ class SkipRequest(BaseModel):
     """Number of upcoming executions to skip."""
     number: int
 
+class ThemeRequest(BaseModel):
+    """New user theme: display label and #rrggbb border color."""
+    label: str
+    color: str
+
+class ThemeResponse(BaseModel):
+    """Standardized response for theme operations."""
+    success: bool
+    message: str
+    theme: Optional[Dict[str, Any]] = None
+    sanitized_tasks: Optional[int] = None
+
 @app.get("/", tags=["General"])
 def read_root(username: str = Depends(check_credentials)):
     return {"message": "Scheduler API is running", "status": "ok"}
@@ -320,6 +332,28 @@ def get_next_execution(task_id: str, username: str = Depends(check_credentials))
             }
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Error getting next execution: {str(e)}")
+
+@app.get("/themes", tags=["Themes"])
+def list_themes(username: str = Depends(check_credentials)):
+    return {"themes": current_scheduler.get_themes()}
+
+@app.post("/themes", tags=["Themes"], response_model=ThemeResponse)
+def add_theme(request: ThemeRequest, username: str = Depends(check_credentials)):
+    try:
+        theme = current_scheduler.add_theme(request.label, request.color)
+        return {"success": True, "message": f"Theme {theme['id']} added", "theme": theme}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.delete("/themes/{theme_id}", tags=["Themes"], response_model=ThemeResponse)
+def delete_theme(theme_id: str, username: str = Depends(check_credentials)):
+    try:
+        sanitized = current_scheduler.delete_theme(theme_id)
+        return {"success": True, "message": f"Theme {theme_id} removed", "sanitized_tasks": sanitized}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 @app.post("/shutdown", tags=["General"])
 def shutdown_scheduler(username: str = Depends(check_credentials)):

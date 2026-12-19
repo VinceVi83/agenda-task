@@ -28,6 +28,14 @@ from common.conf_manager import cfg
 
 logger = logging.getLogger(__name__)
 
+BUILTIN_THEMES = {
+    'theme1': {'label': 'Theme 1', 'color': '#a371f7'},
+    'theme2': {'label': 'Theme 2', 'color': '#39c5cf'},
+    'hide': {'label': 'Hide', 'color': '#8b949e'},
+}
+HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
 class MCPManager:
     def __init__(self):
         self.sessions = {}
@@ -350,6 +358,9 @@ class scheduler:
         _migrate_task(self, task) : Normalize a task to the subtasks (complex task) format.
         _execute_complex_task(self, task) : Execute subtasks sequentially with cumulative delays.
         _run_single_task(self, entry) : Dispatch one function entry (static script or MCP).
+        get_themes(self) : List built-in and user themes.
+        add_theme(self, label, color) : Create a user theme and persist it.
+        delete_theme(self, theme_id) : Delete a user theme and clear it from tasks.
         shutdown(self) : Shutdown the scheduler.
     """
     def __init__(self, mcp_manager):
@@ -359,6 +370,10 @@ class scheduler:
         self.loop = None
         self.tasks_json_path = cfg.config_dir / 'tasks.json'
         self.tasks = read_json(self.tasks_json_path)
+        self.themes_json_path = cfg.config_dir / 'themes.json'
+        self.themes = read_json(self.themes_json_path)
+        if not isinstance(self.themes, list):
+            self.themes = []
         self.functions = {}
         self.manager = mcp_manager
         if not self.manager.functions_cache:
@@ -948,3 +963,43 @@ func(*{args}, **{kwargs})
         if tasks_to_remove:
             self.tasks = [t for t in self.tasks if t.get('id') not in tasks_to_remove]
             save_json(self.tasks_json_path, self.tasks)
+
+    def get_themes(self):
+        themes = [{'id': tid, 'label': meta['label'], 'color': meta['color'], 'builtin': True}
+                  for tid, meta in BUILTIN_THEMES.items()]
+        for theme in self.themes:
+            themes.append({'id': theme.get('id'), 'label': theme.get('label', theme.get('id')),
+                           'color': theme.get('color', '#8b949e'), 'builtin': False})
+        return themes
+
+    def add_theme(self, label: str, color: str) -> Dict[str, Any]:
+        label = (label or '').strip()
+        color = (color or '').strip().lower()
+        if not label or not HEX_COLOR_RE.match(color):
+            raise ValueError('A theme needs a non-empty label and a #rrggbb color')
+        theme_id = re.sub(r'[^a-z0-9]+', '_', label.lower()).strip('_')
+        if not theme_id or theme_id in BUILTIN_THEMES or any(t.get('id') == theme_id for t in self.themes):
+            raise ValueError(f'Theme id "{theme_id}" is reserved or already exists')
+        theme = {'id': theme_id, 'label': label, 'color': color}
+        self.themes.append(theme)
+        save_json(self.themes_json_path, self.themes)
+        logger.info(f'Theme added : {theme_id}')
+        return theme
+
+    def delete_theme(self, theme_id: str) -> int:
+        if theme_id in BUILTIN_THEMES:
+            raise ValueError(f'Cannot delete built-in theme {theme_id}')
+        remaining = [t for t in self.themes if t.get('id') != theme_id]
+        if len(remaining) == len(self.themes):
+            raise KeyError(f'Theme {theme_id} not found')
+        self.themes = remaining
+        save_json(self.themes_json_path, self.themes)
+        sanitized = 0
+        for task in self.tasks:
+            if task.get('theme') == theme_id:
+                task['theme'] = ''
+                sanitized += 1
+        if sanitized:
+            save_json(self.tasks_json_path, self.tasks)
+        logger.info(f'Theme {theme_id} deleted, {sanitized} task(s) sanitized')
+        return sanitized
