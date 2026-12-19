@@ -46,7 +46,7 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 
 ## GUI tests (test mode)
 
-`tests/testmode_server.py` launches an isolated agenda-task instance: it patches `cfg.config_dir` to `~/Documents/agenda-task-test/` before importing the app, seeds a demo `tasks.json` (6 tasks covering theme1/theme2/hide/no-theme/legacy-hidden/complex) and serves plain HTTP on `127.0.0.1:9510` (`CFG_TEST_PORT`). The production config and `~/Documents/agenda-task/tasks.json` are never touched; the fixture in `test_gui.py` fails fast when the port is already served (stale server from a previous run).
+`tests/testmode_server.py` launches an isolated agenda-task instance: it patches `cfg.config_dir` to `~/Documents/agenda-task-test/` before importing the app, seeds a demo `tasks.json` (6 tasks covering default/hide/legacy-hidden/complex) and serves plain HTTP on `127.0.0.1:9510` (`CFG_TEST_PORT`). The production config and `~/Documents/agenda-task/tasks.json` are never touched; the fixture in `test_gui.py` fails fast when the port is already served (stale server from a previous run).
 
 | Item | Detail |
 |---|---|
@@ -59,10 +59,10 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 
 | # | Test | Simulated user input |
 |---|---|---|
-| 1 | `test_gui_loads_with_theme_filter` | Page load, header, 5-option theme filter |
+| 1 | `test_gui_loads_with_theme_filter` | Page load, header, 3-option theme filter (All/Default/Hide) |
 | 2 | `test_list_shows_seeded_tasks` | Switch to List tab, seeded rows |
-| 3 | `test_theme_filter_switching` | Filter hide/theme1/no-theme/theme2/all; legacy hidden shows under Hide |
-| 4 | `test_calendar_theme_styles` | Card colors (theme1 violet, theme2 cyan, hide dimmed) + theme badge |
+| 3 | `test_theme_filter_switching` | Filter hide/Default/all; legacy hidden shows under Hide |
+| 4 | `test_calendar_theme_styles` | Card styles (hide dimmed + badge, Default green border) |
 | 5 | `test_create_task_via_modal` | Add modal: id, description, date trigger, theme, 2 subtasks with args and delay, Save |
 | 6 | `test_edit_theme_roundtrip` | Edit modal prefills theme, change it, Save, restore |
 | 7 | `test_delete_task_via_ui` | Delete button + confirm dialog |

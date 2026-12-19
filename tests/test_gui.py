@@ -35,8 +35,6 @@ CFG_FUNCTION = 'mcp_server.write_file_task'
 CFG_ONESHOT_LEAD_SECONDS = 30
 CFG_CLEANUP_TIMEOUT = 150
 CFG_CLEANUP_POLL_SECONDS = 2
-CFG_THEME1_BORDER = 'rgb(163, 113, 247)'
-CFG_THEME2_BORDER = 'rgb(57, 197, 207)'
 
 
 @pytest.fixture(scope='module')
@@ -123,7 +121,7 @@ def _list_row_ids(page):
 def test_gui_loads_with_theme_filter(page):
     expect(page.locator('h1')).to_contain_text('Task Orchestrator')
     expect(page.locator('#themeFilter')).to_be_visible()
-    expect(page.locator('#themeFilter option')).to_have_count(5)
+    expect(page.locator('#themeFilter option')).to_have_count(3)
     expect(page.locator('#themeFilter')).to_have_value('all')
     expect(page.locator('header button')).to_have_count(2)
     expect(page.locator('#themeBtn')).to_be_visible()
@@ -141,14 +139,9 @@ def test_theme_filter_switching(page):
     expect(page.locator('#listTableBody tr')).to_have_count(2)
     # gui_legacy_hidden has hidden='yes' and no theme: the legacy fallback shows it under Hide.
     assert sorted(_list_row_ids(page)) == ['gui_hide_demo', 'gui_legacy_hidden']
-    page.locator('#themeFilter').select_option('theme1')
-    assert sorted(_list_row_ids(page)) == ['gui_complex_demo', 'gui_theme1_demo']
     page.locator('#themeFilter').select_option('notheme')
-    expect(page.locator('#listTableBody tr')).to_have_count(1)
-    assert _list_row_ids(page) == ['gui_plain_demo']
-    page.locator('#themeFilter').select_option('theme2')
-    expect(page.locator('#listTableBody tr')).to_have_count(1)
-    assert _list_row_ids(page) == ['gui_theme2_demo']
+    expect(page.locator('#listTableBody tr')).to_have_count(4)
+    assert sorted(_list_row_ids(page)) == ['gui_complex_demo', 'gui_plain_demo', 'gui_theme1_demo', 'gui_theme2_demo']
     page.locator('#themeFilter').select_option('all')
     expect(page.locator('#listTableBody tr')).to_have_count(len(CFG_SEED_IDS))
 
@@ -156,12 +149,11 @@ def test_theme_filter_switching(page):
 def test_calendar_theme_styles(page):
     page.locator('#tabCalBtn').click()
     # Daily crons render one card per visible day column: keep the locator strict-safe.
-    theme1_id = page.locator('div[title="gui_theme1_demo"]').first
-    expect(theme1_id.locator('xpath=..')).to_have_css('border-left-color', CFG_THEME1_BORDER)
-    expect(theme1_id).to_contain_text('🎨')
-    expect(page.locator('div[title="gui_theme2_demo"]').first.locator('xpath=..')).to_have_css(
-        'border-left-color', CFG_THEME2_BORDER)
-    expect(page.locator('div[title="gui_hide_demo"]').first.locator('xpath=..')).to_have_css('opacity', '0.6')
+    hide_title = page.locator('div[title="gui_hide_demo"]').first
+    expect(hide_title.locator('xpath=..')).to_have_css('opacity', '0.6')
+    expect(hide_title).to_contain_text('🎨')
+    plain_card = page.locator('div[title="gui_plain_demo"]').first.locator('xpath=..')
+    expect(plain_card).to_have_css('border-left-color', 'rgb(86, 211, 100)')
 
 
 def test_create_task_via_modal(page, gui_server):
@@ -173,7 +165,7 @@ def test_create_task_via_modal(page, gui_server):
     page.locator('#t_desc').fill('Created via Playwright')
     page.locator('#t_trigger').select_option('date')
     page.locator('#t_date').fill((datetime.now() + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'))
-    page.locator('#t_theme').select_option('theme2')
+    page.locator('#t_theme').select_option('hide')
 
     rows = page.locator('.subtask-row')
     expect(rows).to_have_count(1)
@@ -197,7 +189,7 @@ def test_create_task_via_modal(page, gui_server):
 
     task = _api_task(gui_server, task_id)
     assert task is not None, 'Task created through the UI is missing from the API'
-    assert task['theme'] == 'theme2'
+    assert task['theme'] == 'hide'
     assert len(task['subtasks']) == 2
     assert task['subtasks'][1]['delay_minutes'] == 2
     requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
@@ -205,24 +197,24 @@ def test_create_task_via_modal(page, gui_server):
 
 def test_edit_theme_roundtrip(page, gui_server):
     page.locator('#tabListBtn').click()
-    edit_selector = "#listTableBody button[onclick=\"openModal('edit', 'gui_theme1_demo')\"]"
+    edit_selector = "#listTableBody button[onclick=\"openModal('edit', 'gui_plain_demo')\"]"
     page.locator(edit_selector).click()
     expect(page.locator('#modalTitle')).to_have_text('Edit Task')
-    expect(page.locator('#t_theme')).to_have_value('theme1')
+    expect(page.locator('#t_theme')).to_have_value('')
     expect(page.locator('#t_id')).to_be_disabled()
 
-    page.locator('#t_theme').select_option('theme2')
+    page.locator('#t_theme').select_option('hide')
     page.locator('#modalForm button[type="submit"]').click()
     expect(page.locator('#taskModal')).to_be_hidden()
-    page.wait_for_function('tasksData.find(t => t.id === "gui_theme1_demo").theme === "theme2"')
-    assert _api_task(gui_server, 'gui_theme1_demo')['theme'] == 'theme2'
+    page.wait_for_function('tasksData.find(t => t.id === "gui_plain_demo").theme === "hide"')
+    assert _api_task(gui_server, 'gui_plain_demo')['theme'] == 'hide'
 
     # Restore the seed state through the same UI flow.
     page.locator(edit_selector).click()
-    page.locator('#t_theme').select_option('theme1')
+    page.locator('#t_theme').select_option('')
     page.locator('#modalForm button[type="submit"]').click()
-    page.wait_for_function('tasksData.find(t => t.id === "gui_theme1_demo").theme === "theme1"')
-    assert _api_task(gui_server, 'gui_theme1_demo')['theme'] == 'theme1'
+    page.wait_for_function('tasksData.find(t => t.id === "gui_plain_demo").theme === ""')
+    assert _api_task(gui_server, 'gui_plain_demo')['theme'] == ''
 
 
 def test_delete_task_via_ui(page, gui_server):
@@ -524,13 +516,13 @@ def test_add_and_delete_user_theme_via_manager(page, gui_server):
     task_id = f'gui_themed_{str(uuid.uuid4())[:8]}'
     page.locator('#themeBtn').click()
     expect(page.locator('#themeModal')).to_be_visible()
-    expect(page.locator('#themeList > div')).to_have_count(3)  # built-in themes only
+    expect(page.locator('#themeList > div')).to_have_count(2)  # Default + Hide built-ins
     page.locator('#newThemeLabel').fill('Playwright Theme')
     page.locator('#newThemeColor').fill('#ff0000')
     page.locator('#themeModal button:has-text("Add")').click()
-    expect(page.locator('#themeList > div')).to_have_count(4)
+    expect(page.locator('#themeList > div')).to_have_count(3)
     expect(page.locator('#themeModal button:has-text("Delete")')).to_have_count(1)
-    expect(page.locator('#themeFilter option')).to_have_count(6)
+    expect(page.locator('#themeFilter option')).to_have_count(4)
 
     _api_create(gui_server, task_id, 'cron', theme='playwright_theme',
                 cron={'minute': '30', 'hour': '8', 'day': '*', 'month': '*', 'day_of_week': '*'})
@@ -541,8 +533,8 @@ def test_add_and_delete_user_theme_via_manager(page, gui_server):
 
     page.locator('#themeBtn').click()
     page.locator('#themeModal button:has-text("Delete")').click()  # confirm dialog auto-accepted
-    expect(page.locator('#themeList > div')).to_have_count(3)
-    expect(page.locator('#themeFilter option')).to_have_count(5)
+    expect(page.locator('#themeList > div')).to_have_count(2)
+    expect(page.locator('#themeFilter option')).to_have_count(3)
     assert _json_task(task_id)['theme'] == ''
     requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
 
@@ -557,8 +549,10 @@ def test_themes_api_validation(gui_server):
     assert resp.status_code == 200
     resp = requests.post(f'{gui_server}/themes', json={'label': 'Dup Theme', 'color': '#654321'}, timeout=CFG_HTTP_TIMEOUT)
     assert resp.status_code == 400
-    resp = requests.delete(f'{gui_server}/themes/theme1', timeout=CFG_HTTP_TIMEOUT)
+    resp = requests.delete(f'{gui_server}/themes/hide', timeout=CFG_HTTP_TIMEOUT)
     assert resp.status_code == 400
+    resp = requests.delete(f'{gui_server}/themes/theme1', timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 404  # removed built-ins are unknown now
     resp = requests.delete(f'{gui_server}/themes/does_not_exist', timeout=CFG_HTTP_TIMEOUT)
     assert resp.status_code == 404
     resp = requests.delete(f'{gui_server}/themes/dup_theme', timeout=CFG_HTTP_TIMEOUT)

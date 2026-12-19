@@ -29,8 +29,6 @@ from common.conf_manager import cfg
 logger = logging.getLogger(__name__)
 
 BUILTIN_THEMES = {
-    'theme1': {'label': 'Theme 1', 'color': '#a371f7'},
-    'theme2': {'label': 'Theme 2', 'color': '#39c5cf'},
     'hide': {'label': 'Hide', 'color': '#8b949e'},
 }
 HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
