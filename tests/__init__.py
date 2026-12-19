@@ -1,0 +1,1 @@
+"""Integration tests package for agenda-task (repo root importable as a package per CONVENTIONS.md)."""
