@@ -71,9 +71,24 @@ class MCPManager:
                 tree = ast.parse(source_code)
                 module_name = os.path.splitext(os.path.basename(filepath))[0]
                 module_dir = os.path.dirname(os.path.abspath(filepath))
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.FunctionDef) and not node.name.startswith('_'):
-                        full_name = f"{module_name}.{node.name}"
+                for top_node in tree.body:
+                    scan_targets = []
+                    if isinstance(top_node, ast.FunctionDef) and not top_node.name.startswith('_'):
+                        scan_targets.append((top_node, None))
+                    elif isinstance(top_node, ast.ClassDef):
+                        # Utility classes only: public static methods are task-callable (e.g. Utils).
+                        public_methods = [m for m in top_node.body
+                                          if isinstance(m, ast.FunctionDef) and not m.name.startswith('_')]
+                        static_only = bool(public_methods) and all(
+                            any(isinstance(dec, ast.Name) and dec.id == 'staticmethod' for dec in m.decorator_list)
+                            for m in public_methods)
+                        if static_only:
+                            scan_targets.extend((m, top_node.name) for m in public_methods)
+                    for node, class_name in scan_targets:
+                        if class_name:
+                            full_name = f"{module_name}.{class_name}.{node.name}"
+                        else:
+                            full_name = f"{module_name}.{node.name}"
                         raw_doc = ast.get_docstring(node)
                         doc = inspect.cleandoc(raw_doc) if raw_doc else ""
                         main_desc = doc.strip()
@@ -123,6 +138,7 @@ class MCPManager:
                             'module_path': module_dir,
                             'path': module_dir,
                             'function_name': node.name,
+                            'class_name': class_name,
                             'is_mcp_server': False
                         }
             except Exception as e:
@@ -583,6 +599,11 @@ class scheduler:
             module_path = func_meta["module_path"]
             module_name = func_meta["module_name"]
             function_name = func_meta["function_name"]
+            class_name = func_meta.get("class_name")
+            if class_name:
+                func_ref = f"getattr(getattr({module_name}, '{class_name}'), '{function_name}')"
+            else:
+                func_ref = f"getattr({module_name}, '{function_name}')"
             script_code = f"""
 import sys
 import os
@@ -595,7 +616,7 @@ if '{module_path}':
     os.chdir('{module_path}')
 
 import {module_name}
-func = getattr({module_name}, '{function_name}')
+func = {func_ref}
 func(*{args}, **{kwargs})
 """
             try:

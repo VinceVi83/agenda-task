@@ -5,6 +5,7 @@ system:
   cert_pem: "<TLS_CERTIFICATE_PATH>"
   scripts:
     - "mcp_server.py"
+    - "common/conf_manager.py"
   mcp_servers:
     - "<PLUGIN_ID>":
         host: "<MCP_SERVER_HOST>"
