@@ -105,6 +105,7 @@ SEED_TASKS = [
 def seed_tasks_json() -> None:
     CFG_TEST_BASE_DIR.mkdir(parents=True, exist_ok=True)
     (CFG_TEST_BASE_DIR / 'tasks.json').write_text(json.dumps(SEED_TASKS, indent=4), encoding='utf-8')
+    (CFG_TEST_BASE_DIR / 'themes.json').write_text('[]', encoding='utf-8')
 
 
 def main() -> int:

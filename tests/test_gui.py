@@ -125,7 +125,8 @@ def test_gui_loads_with_theme_filter(page):
     expect(page.locator('#themeFilter')).to_be_visible()
     expect(page.locator('#themeFilter option')).to_have_count(5)
     expect(page.locator('#themeFilter')).to_have_value('all')
-    expect(page.locator('header button')).to_have_count(1)
+    expect(page.locator('header button')).to_have_count(2)
+    expect(page.locator('#themeBtn')).to_be_visible()
 
 
 def test_list_shows_seeded_tasks(page):
@@ -165,7 +166,7 @@ def test_calendar_theme_styles(page):
 
 def test_create_task_via_modal(page, gui_server):
     task_id = f'gui_ui_created_{str(uuid.uuid4())[:8]}'
-    page.locator('header button').click()
+    page.locator('#addTaskBtn').click()
     expect(page.locator('#taskModal')).to_be_visible()
     expect(page.locator('#modalTitle')).to_have_text('Add New Task')
     page.locator('#t_id').fill(task_id)
@@ -266,7 +267,7 @@ def test_create_oneshot_task_via_modal_json(page, gui_server):
     # One-shot creation through the modal, verified in tasks.json without executing anything.
     task_id = f'gui_oneshot_{str(uuid.uuid4())[:8]}'
     target_date = (datetime.now() + timedelta(days=3)).strftime('%Y-%m-%d')
-    page.locator('header button').click()
+    page.locator('#addTaskBtn').click()
     expect(page.locator('#t_trigger')).to_have_value('cron')
     page.locator('#t_id').fill(task_id)
     page.locator('#t_desc').fill('One-shot via Playwright')
@@ -300,7 +301,7 @@ def test_create_oneshot_task_via_modal_json(page, gui_server):
 def test_create_cron_task_via_modal_json(page, gui_server):
     # Cron creation through the modal, verified in tasks.json and next-execution.
     task_id = f'gui_cron_{str(uuid.uuid4())[:8]}'
-    page.locator('header button').click()
+    page.locator('#addTaskBtn').click()
     expect(page.locator('#cronFields')).to_be_visible()
     expect(page.locator('#dateFields')).to_be_hidden()
     page.locator('#t_id').fill(task_id)
@@ -499,7 +500,7 @@ def test_modal_save_reachable_on_short_screen(page, gui_server):
     task_id = f'gui_short_{str(uuid.uuid4())[:8]}'
     page.set_viewport_size({'width': 1280, 'height': 720})
     try:
-        page.locator('header button').click()
+        page.locator('#addTaskBtn').click()
         expect(page.locator('#taskModal')).to_be_visible()
         page.locator('#t_id').fill(task_id)
         page.locator('#t_trigger').select_option('date')
@@ -516,3 +517,50 @@ def test_modal_save_reachable_on_short_screen(page, gui_server):
         requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
     finally:
         page.set_viewport_size({'width': 1440, 'height': 1600})
+
+
+def test_add_and_delete_user_theme_via_manager(page, gui_server):
+    # Theme manager modal: create a user theme, color a task card with it, then delete it and check the fallback.
+    task_id = f'gui_themed_{str(uuid.uuid4())[:8]}'
+    page.locator('#themeBtn').click()
+    expect(page.locator('#themeModal')).to_be_visible()
+    expect(page.locator('#themeList > div')).to_have_count(3)  # built-in themes only
+    page.locator('#newThemeLabel').fill('Playwright Theme')
+    page.locator('#newThemeColor').fill('#ff0000')
+    page.locator('#themeModal button:has-text("Add")').click()
+    expect(page.locator('#themeList > div')).to_have_count(4)
+    expect(page.locator('#themeModal button:has-text("Delete")')).to_have_count(1)
+    expect(page.locator('#themeFilter option')).to_have_count(6)
+
+    _api_create(gui_server, task_id, 'cron', theme='playwright_theme',
+                cron={'minute': '30', 'hour': '8', 'day': '*', 'month': '*', 'day_of_week': '*'})
+    page.reload()
+    page.wait_for_function('typeof tasksData !== "undefined" && tasksData.length > 0')
+    card = page.locator(f'div[title="{task_id}"]').first.locator('xpath=..')
+    expect(card).to_have_css('border-left-color', 'rgb(255, 0, 0)')
+
+    page.locator('#themeBtn').click()
+    page.locator('#themeModal button:has-text("Delete")').click()  # confirm dialog auto-accepted
+    expect(page.locator('#themeList > div')).to_have_count(3)
+    expect(page.locator('#themeFilter option')).to_have_count(5)
+    assert _json_task(task_id)['theme'] == ''
+    requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+
+
+def test_themes_api_validation(gui_server):
+    # /themes contract: label/color validation, built-in protection, unknown theme 404.
+    resp = requests.post(f'{gui_server}/themes', json={'label': '  ', 'color': '#00ff00'}, timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 400
+    resp = requests.post(f'{gui_server}/themes', json={'label': 'Bad Color', 'color': 'green'}, timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 400
+    resp = requests.post(f'{gui_server}/themes', json={'label': 'Dup Theme', 'color': '#123456'}, timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 200
+    resp = requests.post(f'{gui_server}/themes', json={'label': 'Dup Theme', 'color': '#654321'}, timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 400
+    resp = requests.delete(f'{gui_server}/themes/theme1', timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 400
+    resp = requests.delete(f'{gui_server}/themes/does_not_exist', timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 404
+    resp = requests.delete(f'{gui_server}/themes/dup_theme', timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 200
+    assert resp.json()['sanitized_tasks'] == 0
