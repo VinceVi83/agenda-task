@@ -134,7 +134,7 @@ python tests/run_tests.py -p            # Parallel suite against one shared API
 python common/tests/test_all.py         # Master runner: all parts under one bar
 python -m pytest tests/test_gui.py --disable-server-fixture   # Playwright GUI suite (isolated test mode)
 ```
-Integration tests create and delete `test_*` tasks and write `/tmp/test_*.txt` markers; the API process binds `system.port`. The GUI suite launches an isolated test-mode instance (`tests/testmode_server.py`: own config dir `~/Documents/agenda-task-test/`, seeded `tasks.json`, plain HTTP on `127.0.0.1:9510`) and drives it with headless Chromium; it needs `playwright` plus `playwright install chromium`. See [`tests/README.md`](tests/README.md) for details.
+Integration tests create and delete `test_*` tasks and write `/tmp/test_*.txt` markers; the API process binds `system.port`. The GUI suite launches an isolated test-mode instance (`tests/testmode_server.py`: own config dir `~/Documents/agenda-task/mock/`, seeded `tasks.json`, plain HTTP on `127.0.0.1:9510`) and drives it with headless Chromium; it needs `playwright` plus `playwright install chromium`. See [`tests/README.md`](tests/README.md) for details.
 
 ## Credits and license
 Copyright (c) 2026 Vincent NGUYEN. Distributed under the MIT License; see [`LICENSE`](LICENSE).

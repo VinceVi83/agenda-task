@@ -11,7 +11,7 @@ if str(_ROOT) not in sys.path:
 import common.conf_manager as conf_manager
 
 CFG_TEST_PORT = 9510
-CFG_TEST_BASE_DIR = Path.home() / 'Documents' / 'agenda-task-test'
+CFG_TEST_BASE_DIR = conf_manager.cfg.config_dir / 'mock'
 
 # Daily crons at 05:0x never fire during a test run; side effects stay in /tmp.
 SEED_TASKS = [

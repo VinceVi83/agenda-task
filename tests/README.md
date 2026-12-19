@@ -46,7 +46,7 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 
 ## GUI tests (test mode)
 
-`tests/testmode_server.py` launches an isolated agenda-task instance: it patches `cfg.config_dir` to `~/Documents/agenda-task-test/` before importing the app, seeds a demo `tasks.json` (6 tasks covering default/hide/legacy-hidden/complex) and serves plain HTTP on `127.0.0.1:9510` (`CFG_TEST_PORT`). The production config and `~/Documents/agenda-task/tasks.json` are never touched; the fixture in `test_gui.py` fails fast when the port is already served (stale server from a previous run).
+`tests/testmode_server.py` launches an isolated agenda-task instance: it patches `cfg.config_dir` to `~/Documents/agenda-task/mock/` before importing the app, seeds a demo `tasks.json` (6 tasks covering default/hide/legacy-hidden/complex) and serves plain HTTP on `127.0.0.1:9510` (`CFG_TEST_PORT`). Production data (`~/Documents/agenda-task/tasks.json`, `themes.json`) is never touched — all test data lives in the `mock/` subdirectory; the fixture in `test_gui.py` fails fast when the port is already served (stale server from a previous run).
 
 | Item | Detail |
 |---|---|
@@ -80,7 +80,7 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 
 ### Scenario coverage (tasks.json verified)
 
-The lifecycle tests read `~/Documents/agenda-task-test/tasks.json` directly (`_json_task` helper);
+The lifecycle tests read `~/Documents/agenda-task/mock/tasks.json` directly (`_json_task` helper);
 nothing touches the production config, and the one-shot of test 15 only runs the harmless
 `/tmp` writer function — verification needs no real execution side effects.
 
@@ -99,7 +99,7 @@ nothing touches the production config, and the one-shot of test 15 only runs the
 
 ### Visual feedback (artifacts)
 
-Each run records the whole suite as one video (`~/Documents/agenda-task-test/artifacts/videos/*.webm`).
+Each run records the whole suite as one video (`~/Documents/agenda-task/mock/artifacts/videos/*.webm`).
 Screenshots are captured **only on test failure** (`.../artifacts/screenshots/<test>.png`) for quick
 diagnosis; previous videos and failure screenshots are removed when the fixture starts. Artifacts live
 in the test instance's config directory (`CFG_TEST_BASE_DIR`), outside the repo; the fixture prints
