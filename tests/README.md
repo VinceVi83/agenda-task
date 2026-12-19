@@ -99,10 +99,11 @@ nothing touches the production config, and the one-shot of test 15 only runs the
 
 ### Visual feedback (artifacts)
 
-Each run records the whole suite as one video (`tests/artifacts/videos/*.webm`; previous videos are
-removed when the fixture starts) and saves one full-page screenshot per test
-(`tests/artifacts/screenshots/<test>.png`). The `page` fixture prints both locations at teardown
-(visible with `-s`); the directory is git-ignored.
+Each run records the whole suite as one video (`~/Documents/agenda-task-test/artifacts/videos/*.webm`;
+previous videos are removed when the fixture starts) and saves one full-page screenshot per test
+(`.../artifacts/screenshots/<test>.png`). Artifacts live in the test instance's config directory
+(`CFG_TEST_BASE_DIR`), outside the repo; the `page` fixture prints both locations at teardown
+(visible with `-s`).
 
 ## Conventions
 

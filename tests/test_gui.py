@@ -35,7 +35,7 @@ CFG_FUNCTION = 'mcp_server.write_file_task'
 CFG_ONESHOT_LEAD_SECONDS = 30
 CFG_CLEANUP_TIMEOUT = 150
 CFG_CLEANUP_POLL_SECONDS = 2
-CFG_ARTIFACTS_DIR = _ROOT / 'tests' / 'artifacts'
+CFG_ARTIFACTS_DIR = CFG_TEST_BASE_DIR / 'artifacts'
 
 
 @pytest.fixture(scope='module')
