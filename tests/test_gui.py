@@ -122,13 +122,14 @@ def test_gui_loads_with_theme_filter(page):
     expect(page.locator('h1')).to_contain_text('Task Orchestrator')
     expect(page.locator('#themeFilter')).to_be_visible()
     expect(page.locator('#themeFilter option')).to_have_count(3)
-    expect(page.locator('#themeFilter')).to_have_value('all')
+    expect(page.locator('#themeFilter')).to_have_value('notheme')
     expect(page.locator('header button')).to_have_count(2)
     expect(page.locator('#themeBtn')).to_be_visible()
 
 
 def test_list_shows_seeded_tasks(page):
     page.locator('#tabListBtn').click()
+    page.locator('#themeFilter').select_option('all')
     expect(page.locator('#listTableBody tr')).to_have_count(len(CFG_SEED_IDS))
     assert sorted(_list_row_ids(page)) == sorted(CFG_SEED_IDS)
 
@@ -237,6 +238,7 @@ def test_delete_task_via_ui(page, gui_server):
     page.locator('#tabListBtn').click()
     page.locator(f"#listTableBody button[onclick=\"deleteTask('{task_id}')\"]").click()  # confirm dialog auto-accepted
     page.wait_for_function(f'!tasksData.some(t => t.id === "{task_id}")')
+    page.locator('#themeFilter').select_option('all')
     expect(page.locator('#listTableBody tr')).to_have_count(len(CFG_SEED_IDS))
     assert _api_task(gui_server, task_id) is None
 
@@ -528,6 +530,7 @@ def test_add_and_delete_user_theme_via_manager(page, gui_server):
                 cron={'minute': '30', 'hour': '8', 'day': '*', 'month': '*', 'day_of_week': '*'})
     page.reload()
     page.wait_for_function('typeof tasksData !== "undefined" && tasksData.length > 0')
+    page.locator('#themeFilter').select_option('all')
     card = page.locator(f'div[title="{task_id}"]').first.locator('xpath=..')
     expect(card).to_have_css('border-left-color', 'rgb(255, 0, 0)')
 

@@ -59,8 +59,8 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 
 | # | Test | Simulated user input |
 |---|---|---|
-| 1 | `test_gui_loads_with_theme_filter` | Page load, header, 3-option theme filter (All/Default/Hide) |
-| 2 | `test_list_shows_seeded_tasks` | Switch to List tab, seeded rows |
+| 1 | `test_gui_loads_with_theme_filter` | Page load, header, 3-option theme filter (Default preselected) |
+| 2 | `test_list_shows_seeded_tasks` | Switch to List + All filter, seeded rows |
 | 3 | `test_theme_filter_switching` | Filter hide/Default/all; legacy hidden shows under Hide |
 | 4 | `test_calendar_theme_styles` | Card styles (hide dimmed + badge, Default green border) |
 | 5 | `test_create_task_via_modal` | Add modal: id, description, date trigger, theme, 2 subtasks with args and delay, Save |
