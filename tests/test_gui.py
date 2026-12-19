@@ -33,6 +33,7 @@ CFG_SEED_IDS = ['gui_theme1_demo', 'gui_theme2_demo', 'gui_hide_demo',
 CFG_TASKS_JSON_PATH = CFG_TEST_BASE_DIR / 'tasks.json'
 CFG_FUNCTION = 'mcp_server.write_file_task'
 CFG_ONESHOT_LEAD_SECONDS = 30
+CFG_UTILS_LEAD_SECONDS = 15
 CFG_CLEANUP_TIMEOUT = 150
 CFG_CLEANUP_POLL_SECONDS = 2
 CFG_ARTIFACTS_DIR = CFG_TEST_BASE_DIR / 'artifacts'
@@ -554,6 +555,7 @@ def test_add_and_delete_user_theme_via_manager(page, gui_server):
     expect(page.locator('#themeFilter option')).to_have_count(3)
     assert _json_task(task_id)['theme'] == ''
     requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+    page.locator('#themeModal button').first.click()  # close the manager for the next test
 
 
 def test_themes_api_validation(gui_server):
@@ -575,3 +577,40 @@ def test_themes_api_validation(gui_server):
     resp = requests.delete(f'{gui_server}/themes/dup_theme', timeout=CFG_HTTP_TIMEOUT)
     assert resp.status_code == 200
     assert resp.json()['sanitized_tasks'] == 0
+
+
+def test_utils_methods_discovered(page, gui_server):
+    # Utils static methods are indexed with signatures and selectable in the task modal.
+    resp = requests.get(f'{gui_server}/functions', timeout=CFG_HTTP_TIMEOUT)
+    functions = resp.json().get('functions', {})
+    entry = functions.get('conf_manager.Utils.send_discord_notification')
+    assert entry is not None, 'Utils method missing from the function index'
+    assert entry['is_mcp_server'] is False
+    assert entry['class_name'] == 'Utils'
+    assert [a['name'] for a in entry['args']] == ['message', 'channel', 'files']
+    assert 'conf_manager.wrapper' not in functions  # nested decorator internals stay out
+
+    page.locator('#addTaskBtn').click()
+    func_select = page.locator('.subtask-row').nth(0).locator('.subtask-func')
+    func_select.select_option('conf_manager.Utils.send_discord_notification')
+    args0 = page.locator('.subtask-row').nth(0).locator('.subtask-arg-input')
+    expect(args0).to_have_count(3)
+    page.locator('#modalForm button:has-text("Cancel")').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
+
+
+def test_utils_method_execution(gui_server):
+    # A one-shot on a Utils static method runs through the class-aware dispatch and self-cleans.
+    task_id = f'gui_utils_{str(uuid.uuid4())[:8]}'
+    run_date = (datetime.now() + timedelta(seconds=CFG_UTILS_LEAD_SECONDS)).replace(microsecond=0).isoformat()
+    _api_create(gui_server, task_id, 'date', run_date=run_date,
+                function='conf_manager.Utils.get_server_ip')
+    assert _json_task(task_id) is not None
+    deadline = time.time() + CFG_CLEANUP_TIMEOUT
+    cleaned = False
+    while time.time() < deadline:
+        if _json_task(task_id) is None:
+            cleaned = True
+            break
+        time.sleep(CFG_CLEANUP_POLL_SECONDS)
+    assert cleaned, f'Utils task {task_id} stayed in tasks.json after execution'

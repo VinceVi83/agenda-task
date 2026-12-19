@@ -11,7 +11,7 @@ Integration suite for the scheduler API plus a stdlib selftest. See [`../README.
 | `python tests/run_tests.py 6` | Single test by number (1-8) |
 | `python tests/run_tests.py -p` | All tests in parallel against one shared API process |
 | `python common/tests/test_all.py` | Master runner: discovers every part under one fractional bar |
-| `python -m pytest tests/test_gui.py --disable-server-fixture` | 18 Playwright GUI tests against the isolated test-mode instance (port 9510) |
+| `python -m pytest tests/test_gui.py --disable-server-fixture` | 20 Playwright GUI tests against the isolated test-mode instance (port 9510) |
 | `python tests/testmode_server.py` | Manual test-mode instance: browse `http://127.0.0.1:9510/gui` (Ctrl-C to stop) |
 
 When an API is already running on `system.port`, bypass the fixture:
@@ -77,6 +77,8 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 | 16 | `test_modal_save_reachable_on_short_screen` | 720p viewport: modal scrolls internally, Save stays clickable |
 | 17 | `test_add_and_delete_user_theme_via_manager` | Theme manager: add a user theme (filter option, red card), delete → tasks fall back to no theme |
 | 18 | `test_themes_api_validation` | /themes contract: 400 validation, built-in protection, 404 unknown |
+| 19 | `test_utils_methods_discovered` | Utils static methods indexed with signatures, selectable in the modal |
+| 20 | `test_utils_method_execution` | One-shot on `conf_manager.Utils.get_server_ip` runs and self-cleans |
 
 ### Scenario coverage (tasks.json verified)
 
@@ -96,6 +98,7 @@ nothing touches the production config, and the one-shot of test 15 only runs the
 | Change a one-shot execution date | 14 |
 | One-shot cleanup after execution (no manual delete) | 15 |
 | Add / delete user themes (manager modal + API) | 17, 18 |
+| Select / execute a Utils method (`conf_manager.Utils.*` task) | 19, 20 |
 
 ### Visual feedback (artifacts)
 
