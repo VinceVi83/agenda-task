@@ -47,7 +47,10 @@
                         </select>
                     </div>
                 </div>
-                <button onclick="openModal('add')" class="bg-[#238636] hover:bg-[#2ea043] text-white px-4 py-2 rounded text-sm font-semibold transition-colors flex items-center gap-1">
+                <button id="themeBtn" onclick="openThemeManager()" class="bg-[#21262d] hover:bg-[#30363d] text-white px-4 py-2 rounded text-sm font-semibold transition-colors flex items-center gap-1">
+                    <span>🎨 Themes</span>
+                </button>
+                <button id="addTaskBtn" onclick="openModal('add')" class="bg-[#238636] hover:bg-[#2ea043] text-white px-4 py-2 rounded text-sm font-semibold transition-colors flex items-center gap-1">
                     <span>➕ Add</span>
                 </button>
             </div>
@@ -254,8 +257,29 @@
         </div>
     </div>
 
+    <div id="themeModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-[#161b22] border border-[#30363d] rounded-xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div class="p-6 border-b border-[#21262d] flex justify-between items-center">
+                <h3 class="text-xl font-bold text-white">🎨 Theme Manager</h3>
+                <button type="button" onclick="closeThemeModal()" class="text-[#8b949e] hover:text-white text-2xl leading-none">&times;</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div id="themeList" class="space-y-2"></div>
+                <div class="pt-4 border-t border-[#21262d]">
+                    <span class="text-xs font-bold text-white block mb-2">Add a theme</span>
+                    <div class="flex items-center gap-2">
+                        <input type="text" id="newThemeLabel" placeholder="Theme name" class="flex-1 bg-[#0d1117] border border-[#30363d] rounded p-2 text-white text-sm focus:outline-none focus:border-blue-500">
+                        <input type="color" id="newThemeColor" value="#f78166" class="h-9 w-12 bg-[#0d1117] border border-[#30363d] rounded cursor-pointer shrink-0">
+                        <button type="button" onclick="addThemeFromForm()" class="bg-[#238636] hover:bg-[#2ea043] text-white px-3 py-2 rounded text-sm font-semibold shrink-0">➕ Add</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         let tasksData = [];
+        let themesData = [];
         let functionsData = {};
         let currentMode = "add";
         let selectedTaskId = null;
@@ -265,6 +289,7 @@
         async function init() {
             await fetchConfig();
             await fetchFunctions();
+            await fetchThemes();
             await refreshData();
             document.getElementById('daysToShow').addEventListener('change', async (e) => {
                 daysToShow = parseInt(e.target.value) || 7;
@@ -315,6 +340,126 @@
             if (themeFilter === 'all') return true;
             if (themeFilter === 'notheme') return effective === '';
             return effective === themeFilter;
+        }
+
+        async function fetchThemes() {
+            try {
+                const res = await fetch('/themes');
+                if (res.ok) {
+                    const data = await res.json();
+                    themesData = data.themes || [];
+                }
+            } catch(e) {
+                console.error("Error fetching themes", e);
+            }
+            renderThemeOptions();
+        }
+
+        function renderThemeOptions() {
+            const filter = document.getElementById('themeFilter');
+            const currentFilter = filter.value;
+            filter.innerHTML = '';
+            [['all', 'All'], ['notheme', 'No theme']].forEach(([val, txt]) => {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = txt;
+                filter.appendChild(opt);
+            });
+            themesData.forEach(t => {
+                const opt = document.createElement('option');
+                opt.value = t.id;
+                opt.textContent = t.label;
+                filter.appendChild(opt);
+            });
+            if ([...filter.options].some(o => o.value === currentFilter)) filter.value = currentFilter;
+
+            const tTheme = document.getElementById('t_theme');
+            const currentTheme = tTheme.value;
+            tTheme.innerHTML = '';
+            const noneOpt = document.createElement('option');
+            noneOpt.value = '';
+            noneOpt.textContent = 'No theme';
+            tTheme.appendChild(noneOpt);
+            themesData.forEach(t => {
+                const opt = document.createElement('option');
+                opt.value = t.id;
+                opt.textContent = t.label;
+                tTheme.appendChild(opt);
+            });
+            if ([...tTheme.options].some(o => o.value === currentTheme)) tTheme.value = currentTheme;
+        }
+
+        function openThemeManager() {
+            document.getElementById('themeModal').classList.replace('hidden', 'flex');
+            renderThemeList();
+        }
+
+        function closeThemeModal() {
+            document.getElementById('themeModal').classList.replace('flex', 'hidden');
+        }
+
+        function renderThemeList() {
+            const container = document.getElementById('themeList');
+            container.innerHTML = '';
+            themesData.forEach(t => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between gap-2 p-2 bg-[#0d1117] border border-[#30363d] rounded';
+                row.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <span class="w-4 h-4 rounded shrink-0" style="background:${t.color}"></span>
+                        <span class="text-sm text-white">${t.label}</span>
+                        ${t.builtin ? '<span class="text-[10px] text-[#8b949e] italic">built-in</span>' : ''}
+                    </div>
+                    ${t.builtin ? '' : `<button type="button" onclick="deleteThemeById('${t.id}')" class="text-red-500 hover:text-red-400 text-xs shrink-0">🗑️ Delete</button>`}
+                `;
+                container.appendChild(row);
+            });
+        }
+
+        async function addThemeFromForm() {
+            const label = document.getElementById('newThemeLabel').value.trim();
+            const color = document.getElementById('newThemeColor').value;
+            if (!label) {
+                alert('Theme name is required.');
+                return;
+            }
+            try {
+                const res = await fetch('/themes', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ label, color })
+                });
+                if (res.ok) {
+                    document.getElementById('newThemeLabel').value = '';
+                    await fetchThemes();
+                    renderThemeList();
+                    await refreshData();
+                } else {
+                    const errData = await res.json().catch(() => ({}));
+                    alert(`Error adding theme: ${errData.detail || 'Action failed.'}`);
+                }
+            } catch (err) {
+                console.error(err);
+                alert("Network error during theme creation.");
+            }
+        }
+
+        async function deleteThemeById(themeId) {
+            if (!confirm(`Delete theme ${themeId}? Tasks using it will fall back to no theme.`)) return;
+            try {
+                const res = await fetch(`/themes/${themeId}`, { method: 'DELETE' });
+                if (res.ok) {
+                    await fetchThemes();
+                    renderThemeList();
+                    await refreshData();
+                } else {
+                    const errData = await res.json().catch(() => ({}));
+                    alert(`Error deleting theme: ${errData.detail || 'Action failed.'}`);
+                }
+            } catch (err) {
+                console.error(err);
+                alert("Network error during theme deletion.");
+            }
         }
 
         async function fetchFunctions() {
@@ -824,7 +969,8 @@
                     const skipTarget = getGlobalSkipIndex(task.id, dayDate);
                     const isSkipped = skips.includes(skipTarget);
                     const theme = getEffectiveTheme(task);
-                    const themeLabel = theme ? ({theme1: 'Theme 1', theme2: 'Theme 2', hide: 'Hide'})[theme] || theme : '';
+                    const themeMeta = theme ? themesData.find(t => t.id === theme) : null;
+                    const themeLabel = themeMeta ? themeMeta.label : (theme || '');
                     
                     let heureRun = "--:--";
 
@@ -844,6 +990,7 @@
 
                     let cardStyles = "p-3 rounded-lg border border-[#30363d] h-[140px] flex flex-col justify-between gap-1 overflow-hidden shrink-0 border-l-[5px] ";
                     let badgeText = statusStr;
+                    let themeStyle = '';
 
                     if (isSkipped) {
                         cardStyles += "bg-[#1f242c] border-l-[#8b949e] opacity-40 line-through";
@@ -852,12 +999,10 @@
                         cardStyles += "bg-[#261a1a] border-l-[#ff5a5a]";
                     } else if (statusStr === 'pause' || statusStr === 'paused') {
                         cardStyles += "bg-[#26211a] border-l-[#ffa23e]";
-                    } else if (theme === 'theme1') {
-                        cardStyles += "bg-[#211a26] border-l-[#a371f7]";
-                    } else if (theme === 'theme2') {
-                        cardStyles += "bg-[#1a2226] border-l-[#39c5cf]";
-                    } else if (theme === 'hide') {
-                        cardStyles += "bg-[#1f242c] border-l-[#8b949e] opacity-60";
+                    } else if (theme) {
+                        cardStyles += theme === 'theme1' ? "bg-[#211a26]" : theme === 'theme2' ? "bg-[#1a2226]" : "bg-[#1f242c]";
+                        if (theme === 'hide') cardStyles += " opacity-60";
+                        themeStyle = `border-left-color:${themeMeta ? themeMeta.color : '#56d364'};`;
                     } else if (stateStr === 'rescheduled') {
                         cardStyles += "bg-[#1a2620] border-l-[#56d364] rescheduled-pattern";
                     } else {
@@ -871,7 +1016,7 @@
 
                     tasksHTML += `
                         <div class="bg-[#161b22] border border-[#21262d] rounded-xl p-2 flex flex-col gap-2">
-                            <div class="${cardStyles}">
+                            <div class="${cardStyles}"${themeStyle ? ` style="${themeStyle}"` : ''}>
                                 <div class="text-[10px] font-bold tracking-wider uppercase">${badgeText}</div>
                                 <div class="text-base font-bold text-white truncate" title="${task.id}">${task.id}${themeLabel ? ` <span class="text-[10px] font-normal text-[#8b949e]" title="Theme: ${themeLabel}">🎨</span>` : ''}</div>
                                 <div class="text-xs truncate">⚙️ ${funcName}()${task.subtasks && task.subtasks.length > 1 ? ` <span class="text-[#8b949e]">(+${task.subtasks.length - 1})</span>` : ''}</div>
