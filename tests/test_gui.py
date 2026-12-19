@@ -35,6 +35,7 @@ CFG_FUNCTION = 'mcp_server.write_file_task'
 CFG_ONESHOT_LEAD_SECONDS = 30
 CFG_CLEANUP_TIMEOUT = 150
 CFG_CLEANUP_POLL_SECONDS = 2
+CFG_ARTIFACTS_DIR = _ROOT / 'tests' / 'artifacts'
 
 
 @pytest.fixture(scope='module')
@@ -73,16 +74,39 @@ def gui_server():
 
 @pytest.fixture(scope='module')
 def page(gui_server):
+    videos_dir = CFG_ARTIFACTS_DIR / 'videos'
+    videos_dir.mkdir(parents=True, exist_ok=True)
+    for old_video in videos_dir.glob('*.webm'):
+        old_video.unlink()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         # Tall viewport: the task modal is taller than the default 720p window.
-        browser_page = browser.new_page(viewport={'width': 1440, 'height': 1600})
+        browser_page = browser.new_page(
+            viewport={'width': 1440, 'height': 1600},
+            record_video_dir=str(videos_dir),
+            record_video_size={'width': 1440, 'height': 1600})
         browser_page.on('dialog', lambda dialog: dialog.accept())
         browser_page.goto(f'{gui_server}/gui')
         browser_page.wait_for_load_state('networkidle')
         browser_page.wait_for_function('typeof tasksData !== "undefined" && tasksData.length > 0')
         yield browser_page
+        video_path = browser_page.video.path() if browser_page.video else None
         browser.close()
+        if video_path:
+            print(f'\n[gui] Suite video: {video_path}')
+            print(f"[gui] Screenshots: {CFG_ARTIFACTS_DIR / 'screenshots'}")
+
+
+@pytest.fixture(autouse=True)
+def visual_feedback(request, page):
+    # Keep a per-test full-page screenshot as visual feedback for every run.
+    yield
+    try:
+        shots_dir = CFG_ARTIFACTS_DIR / 'screenshots'
+        shots_dir.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(shots_dir / f'{request.node.name}.png'), full_page=True)
+    except Exception as exc:
+        print(f'\n[gui] Screenshot failed for {request.node.name}: {exc}')
 
 
 def _api_task(gui_server, task_id):

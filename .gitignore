@@ -226,3 +226,4 @@ nohup.out
 test.py
 *workspace
 tmp
+tests/artifacts/

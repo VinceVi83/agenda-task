@@ -97,6 +97,13 @@ nothing touches the production config, and the one-shot of test 15 only runs the
 | One-shot cleanup after execution (no manual delete) | 15 |
 | Add / delete user themes (manager modal + API) | 17, 18 |
 
+### Visual feedback (artifacts)
+
+Each run records the whole suite as one video (`tests/artifacts/videos/*.webm`; previous videos are
+removed when the fixture starts) and saves one full-page screenshot per test
+(`tests/artifacts/screenshots/<test>.png`). The `page` fixture prints both locations at teardown
+(visible with `-s`); the directory is git-ignored.
+
 ## Conventions
 
 Per `common/CONVENTIONS.md`:
