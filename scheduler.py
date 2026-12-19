@@ -126,8 +126,16 @@ class MCPManager:
                                 p_list.append(param_data)
                             return p_list
 
-                        args_list = build_param_list(node.args.args)
-                        kwargs_list = build_param_list(node.args.kwonlyargs)
+                        # Positional args with a default value (e.g. location=None) are
+                        # optional: they move to kwargs, only truly required params stay in args.
+                        positional_args = node.args.args
+                        num_defaults = len(node.args.defaults)
+                        split_at = len(positional_args) - num_defaults
+                        required_positional = positional_args[:split_at]
+                        optional_positional = positional_args[split_at:]
+
+                        args_list = build_param_list(required_positional)
+                        kwargs_list = build_param_list(optional_positional + list(node.args.kwonlyargs))
 
                         all_funcs[full_name] = {
                             'description': main_desc,

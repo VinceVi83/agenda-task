@@ -11,7 +11,7 @@ Integration suite for the scheduler API plus a stdlib selftest. See [`../README.
 | `python tests/run_tests.py 6` | Single test by number (1-8) |
 | `python tests/run_tests.py -p` | All tests in parallel against one shared API process |
 | `python common/tests/test_all.py` | Master runner: discovers every part under one fractional bar |
-| `python -m pytest tests/test_gui.py --disable-server-fixture` | 20 Playwright GUI tests against the isolated test-mode instance (port 9510) |
+| `python -m pytest tests/test_gui.py --disable-server-fixture` | 21 Playwright GUI tests against the isolated test-mode instance (port 9510) |
 | `python tests/testmode_server.py` | Manual test-mode instance: browse `http://127.0.0.1:9510/gui` (Ctrl-C to stop) |
 
 When an API is already running on `system.port`, bypass the fixture:
@@ -79,6 +79,7 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 | 18 | `test_themes_api_validation` | /themes contract: 400 validation, built-in protection, 404 unknown |
 | 19 | `test_utils_methods_discovered` | Utils static methods indexed with signatures, selectable in the modal |
 | 20 | `test_utils_method_execution` | One-shot on `conf_manager.Utils.get_server_ip` runs and self-cleans |
+| 21 | `test_func_filter_dropdown` | Function field: substring filter, dropdown click + Enter select, outside-click close |
 
 ### Scenario coverage (tasks.json verified)
 

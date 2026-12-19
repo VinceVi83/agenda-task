@@ -172,8 +172,8 @@
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs font-semibold text-[#8b949e] uppercase mb-1">Task Unique ID</label>
-                        <input type="text" id="t_id" required class="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500">
+                        <label class="block text-xs font-semibold text-[#8b949e] uppercase mb-1">Task Unique ID <span class="text-red-500">*</span></label>
+                        <input type="text" id="t_id" class="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500">
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-[#8b949e] uppercase mb-1">Trigger Type</label>
@@ -465,7 +465,6 @@
                 if (res.ok) {
                     const data = await res.json();
                     functionsData = data.functions || data || {};
-                    refreshAllSubtaskFuncOptions();
                 }
             } catch(e) { 
                 try {
@@ -473,7 +472,6 @@
                     if (resFallback.ok) {
                         const data = await resFallback.json();
                         functionsData = data.functions || data || {};
-                        refreshAllSubtaskFuncOptions();
                     }
                 } catch(err) {
                     functionsData = {}; 
@@ -586,7 +584,7 @@
                     const div = document.createElement('div');
                     div.className = "flex flex-col mb-2";
                     div.innerHTML = `
-                        <label class="text-xs mb-1 font-medium text-gray-300">${arg.name}</label>
+                        <label class="text-xs mb-1 font-medium text-gray-300">${arg.name} <span class="text-red-500">*</span></label>
                         <input type="text" data-arg-name="${arg.name}" required class="instant-arg-input bg-[#161b22] border border-[#30363d] rounded p-1.5 text-xs text-white focus:outline-none focus:border-blue-500" placeholder="${arg.example || ''}">
                     `;
                     container.appendChild(div);
@@ -1187,7 +1185,6 @@
                 addSubtaskRow();
             }
 
-            refreshAllSubtaskFuncOptions();
             toggleTriggerFields();
         }
 
@@ -1202,49 +1199,135 @@
             const t_temp = document.getElementById('t_temp').checked;
             const endDateContainer = document.getElementById('endDateContainer');
 
-            const c_dow = document.getElementById('c_dow');
-            const c_hour = document.getElementById('c_hour');
-            const c_min = document.getElementById('c_min');
-            const t_date = document.getElementById('t_date');
-
             if (trigger === 'cron') {
                 cronFields.classList.remove('hidden');
                 dateFields.classList.add('hidden');
                 if (currentMode === 'edit' && t_temp) endDateContainer.classList.remove('hidden');
                 else endDateContainer.classList.add('hidden');
-
-                c_dow.required = true;
-                c_hour.required = true;
-                c_min.required = true;
-                t_date.required = false;
             } else {
                 cronFields.classList.add('hidden');
                 dateFields.classList.remove('hidden');
                 endDateContainer.classList.add('hidden');
-
-                c_dow.required = false;
-                c_hour.required = false;
-                c_min.required = false;
-                t_date.required = true;
             }
         }
 
         document.getElementById('t_temp').addEventListener('change', toggleTriggerFields);
 
-        function refreshSubtaskFuncOptions(row) {
-            const sel = row.querySelector('.subtask-func');
-            if (!sel) return;
-            const current = sel.value;
-            const optionsHtml = Object.keys(functionsData).sort().map(f =>
-                `<option value="${f}" ${f === current ? 'selected' : ''}>${f}</option>`
-            ).join('');
-            sel.innerHTML = `<option value="">-- Select --</option>${optionsHtml}`;
-            if (current) renderSubtaskArgs(row.id);
+        // Native HTML5 validation is replaced by validateModalForm(): empty required
+        // fields block the save with a red border and an inline message instead of
+        // the browser bubble, so the * markers always match real enforcement.
+        function setFieldError(input, message) {
+            input.classList.remove('border-[#30363d]');
+            input.classList.add('border-red-500', 'focus:border-red-500');
+            const parent = input.parentElement;
+            if (!parent) return;
+            let msg = parent.querySelector(':scope > .field-error');
+            if (!msg) {
+                msg = document.createElement('p');
+                msg.className = 'field-error text-red-500 text-[10px] mt-1';
+                parent.appendChild(msg);
+            }
+            msg.textContent = message;
         }
 
-        function refreshAllSubtaskFuncOptions() {
-            document.querySelectorAll('.subtask-row').forEach(refreshSubtaskFuncOptions);
+        function clearFieldError(input) {
+            input.classList.remove('border-red-500', 'focus:border-red-500');
+            input.classList.add('border-[#30363d]');
+            const parent = input.parentElement;
+            const msg = parent && parent.querySelector(':scope > .field-error');
+            if (msg) msg.remove();
         }
+
+        document.getElementById('modalForm').addEventListener('input', (e) => {
+            if (e.target.classList && e.target.classList.contains('border-red-500')) {
+                clearFieldError(e.target);
+            }
+        });
+
+        function validateModalForm() {
+            const REQUIRED_MSG = 'Required field: this must be filled in.';
+            let firstInvalid = null;
+            const check = (input) => {
+                if (!input || !input.value || !input.value.trim()) {
+                    setFieldError(input, REQUIRED_MSG);
+                    if (!firstInvalid) firstInvalid = input;
+                    return false;
+                }
+                clearFieldError(input);
+                return true;
+            };
+
+            check(document.getElementById('t_id'));
+
+            const trigger = document.getElementById('t_trigger').value;
+            if (trigger === 'cron') {
+                check(document.getElementById('c_dow'));
+                check(document.getElementById('c_hour'));
+                check(document.getElementById('c_min'));
+            } else {
+                check(document.getElementById('t_date'));
+            }
+
+            // Required args of each subtask: the red * is enforced here.
+            // Optional kwargs (.subtask-kwarg-input) are never required.
+            document.querySelectorAll('.subtask-row').forEach(row => {
+                const funcInput = row.querySelector('.subtask-func');
+                if (!funcInput || !funcInput.value.trim()) return;
+                row.querySelectorAll('.subtask-arg-input').forEach(inp => check(inp));
+            });
+
+            if (firstInvalid) {
+                firstInvalid.focus();
+                firstInvalid.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                return false;
+            }
+            return true;
+        }
+
+        function onFuncInput(rowId) {
+            const row = document.getElementById(rowId);
+            if (!row) return;
+            const input = row.querySelector('.subtask-func');
+            const list = row.querySelector('.subtask-func-list');
+            const query = input.value.trim().toLowerCase();
+            const matches = Object.keys(functionsData).filter(f => f.toLowerCase().includes(query)).sort();
+            list.innerHTML = matches.length
+                ? matches.map(f => `<div class="px-2 py-1 text-sm text-white hover:bg-[#21262d] cursor-pointer func-option" data-func="${f}" onclick="selectFuncOption('${row.id}', '${f}')">${f}</div>`).join('')
+                : '<div class="px-2 py-1 text-sm text-[#8b949e] italic">No matching function</div>';
+            list.classList.remove('hidden');
+            if (row.dataset.lastFunc !== input.value) {
+                row.dataset.lastFunc = input.value;
+                renderSubtaskArgs(rowId);
+            }
+        }
+
+        function selectFuncOption(rowId, funcName) {
+            const row = document.getElementById(rowId);
+            if (!row) return;
+            row.querySelector('.subtask-func').value = funcName;
+            row.dataset.lastFunc = funcName;
+            row.querySelector('.subtask-func-list').classList.add('hidden');
+            renderSubtaskArgs(rowId);
+        }
+
+        function onFuncKey(event, rowId) {
+            const row = document.getElementById(rowId);
+            if (!row) return;
+            const list = row.querySelector('.subtask-func-list');
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const first = list.querySelector('.func-option');
+                if (!list.classList.contains('hidden') && first) selectFuncOption(rowId, first.dataset.func);
+            } else if (event.key === 'Escape') {
+                list.classList.add('hidden');
+            }
+        }
+
+        document.addEventListener('click', (event) => {
+            if (!event.target.closest('.func-combo')) {
+                document.querySelectorAll('.subtask-func-list').forEach(l => l.classList.add('hidden'));
+            }
+        });
 
         function addSubtaskRow(subtaskData = null) {
             const container = document.getElementById('subtasksContainer');
@@ -1254,22 +1337,21 @@
             row.className = 'subtask-row p-3 bg-[#161b22] border border-[#30363d] rounded-lg space-y-2';
             row.id = rowId;
             
-            const funcOptions = Object.keys(functionsData).sort().map(f => 
-                `<option value="${f}" ${subtaskData && subtaskData.function === f ? 'selected' : ''}>${f}</option>`
-            ).join('');
-            
             row.innerHTML = `
                 <div class="flex items-center justify-between mb-2">
-                    <span class="text-xs font-semibold text-white">Subtask</span>
+                    <div class="flex items-center gap-2">
+                        <span class="subtask-drag-handle text-[#8b949e] hover:text-white cursor-grab active:cursor-grabbing select-none" draggable="true" title="Drag to reorder this subtask">⠿</span>
+                        <span class="text-xs font-semibold text-white">Subtask</span>
+                    </div>
                     <button type="button" onclick="removeSubtaskRow('${rowId}')" class="text-red-500 hover:text-red-400 text-xs">🗑️ Remove</button>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                         <label class="block text-[10px] text-[#8b949e] uppercase mb-1">Function <span class="text-red-500">*</span></label>
-                        <select class="subtask-func w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm" onchange="renderSubtaskArgs('${rowId}')">
-                            <option value="">-- Select --</option>
-                            ${funcOptions}
-                        </select>
+                        <div class="func-combo relative">
+                            <input type="text" class="subtask-func w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm" placeholder="Type to filter functions..." autocomplete="off" value="${subtaskData && subtaskData.function ? subtaskData.function : ''}" onfocus="onFuncInput('${rowId}')" oninput="onFuncInput('${rowId}')" onkeydown="onFuncKey(event, '${rowId}')">
+                            <div class="subtask-func-list hidden absolute z-50 left-0 right-0 mt-1 bg-[#161b22] border border-[#30363d] rounded shadow-xl max-h-48 overflow-y-auto"></div>
+                        </div>
                     </div>
                     <div>
                         <label class="block text-[10px] text-[#8b949e] uppercase mb-1">Delay after previous (minutes)</label>
@@ -1277,15 +1359,11 @@
                                class="subtask-delay w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm">
                     </div>
                 </div>
-                <div>
-                    <label class="block text-[10px] text-[#8b949e] uppercase mb-1">Description (optional)</label>
-                    <input type="text" value="${subtaskData ? (subtaskData.description || '') : ''}" 
-                           class="subtask-desc w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm">
-                </div>
                 <div class="subtask-args-container space-y-2" data-row-id="${rowId}"></div>
             `;
             
             container.appendChild(row);
+            row.dataset.lastFunc = subtaskData ? (subtaskData.function || '') : '';
             if (subtaskData) {
                 renderSubtaskArgs(rowId, subtaskData);
             }
@@ -1296,6 +1374,40 @@
             if (row) row.remove();
         }
 
+        // Native HTML5 drag & drop on the ⠿ handle: reorders subtask rows live in the DOM,
+        // so collectSubtasks() saves them in the new visual order.
+        // Delays are intentionally NOT recomputed on move: the user updates them manually.
+        let draggedSubtaskRow = null;
+
+        document.getElementById('subtasksContainer').addEventListener('dragstart', (e) => {
+            const handle = e.target.closest('.subtask-drag-handle');
+            if (!handle) return;
+            draggedSubtaskRow = handle.closest('.subtask-row');
+            draggedSubtaskRow.classList.add('opacity-50');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', draggedSubtaskRow.id);
+        });
+
+        document.getElementById('subtasksContainer').addEventListener('dragover', (e) => {
+            if (!draggedSubtaskRow) return;
+            e.preventDefault();
+            const targetRow = e.target.closest('.subtask-row');
+            if (!targetRow || targetRow === draggedSubtaskRow) return;
+            const rect = targetRow.getBoundingClientRect();
+            if (e.clientY < rect.top + rect.height / 2) {
+                targetRow.before(draggedSubtaskRow);
+            } else {
+                targetRow.after(draggedSubtaskRow);
+            }
+        });
+
+        document.getElementById('subtasksContainer').addEventListener('dragend', () => {
+            if (draggedSubtaskRow) {
+                draggedSubtaskRow.classList.remove('opacity-50');
+                draggedSubtaskRow = null;
+            }
+        });
+
         function renderSubtaskArgs(rowId, subtaskData = null) {
             const row = document.getElementById(rowId);
             if (!row) return;
@@ -1303,13 +1415,6 @@
             const funcSelect = row.querySelector('.subtask-func');
             const argsContainer = row.querySelector('.subtask-args-container');
             const funcName = funcSelect.value;
-            
-            // Preserve currently shown values when rebuilding without explicit data (options refresh).
-            const prevVals = {};
-            if (!subtaskData) {
-                argsContainer.querySelectorAll('.subtask-arg-input').forEach((inp, idx) => { prevVals['arg' + idx] = inp.value; });
-                argsContainer.querySelectorAll('.subtask-kwarg-input').forEach(inp => { prevVals['kw:' + inp.getAttribute('data-kwarg-name')] = inp.value; });
-            }
             
             argsContainer.innerHTML = '';
             
@@ -1335,8 +1440,6 @@
                 }
                 if (subtaskData && subtaskData.args && subtaskData.args[idx] !== undefined) {
                     defaultVal = String(subtaskData.args[idx]);
-                } else if (prevVals['arg' + idx] !== undefined) {
-                    defaultVal = prevVals['arg' + idx];
                 }
                 
                 const wrapper = document.createElement('div');
@@ -1364,8 +1467,6 @@
                 }
                 if (subtaskData && subtaskData.kwargs && subtaskData.kwargs[kwarg.name] !== undefined) {
                     defaultVal = String(subtaskData.kwargs[kwarg.name]);
-                } else if (prevVals['kw:' + kwarg.name] !== undefined) {
-                    defaultVal = prevVals['kw:' + kwarg.name];
                 }
                 
                 const wrapper = document.createElement('div');
@@ -1393,7 +1494,6 @@
             rows.forEach(row => {
                 const funcSelect = row.querySelector('.subtask-func');
                 const delayInput = row.querySelector('.subtask-delay');
-                const descInput = row.querySelector('.subtask-desc');
                 
                 if (!funcSelect || !funcSelect.value) return;
                 
@@ -1414,8 +1514,7 @@
                     function: funcSelect.value,
                     args: args,
                     kwargs: kwargs,
-                    delay_minutes: parseFloat(delayInput.value) || 0,
-                    description: descInput.value.trim()
+                    delay_minutes: parseFloat(delayInput.value) || 0
                 });
             });
             
@@ -1424,6 +1523,7 @@
 
         async function saveTask(e) {
             e.preventDefault();
+            if (!validateModalForm()) return;
             const id = document.getElementById('t_id').value.trim();
             const trigger = document.getElementById('t_trigger').value;
             const t_temp = document.getElementById('t_temp').checked;

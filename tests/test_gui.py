@@ -1,6 +1,7 @@
 """GUI tests: Playwright drives the test-mode agenda-task instance like a real user."""
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -185,7 +186,7 @@ def test_create_task_via_modal(page, gui_server):
 
     rows = page.locator('.subtask-row')
     expect(rows).to_have_count(1)
-    rows.nth(0).locator('.subtask-func').select_option(CFG_FUNCTION)
+    rows.nth(0).locator('.subtask-func').fill(CFG_FUNCTION)
     args0 = rows.nth(0).locator('.subtask-arg-input')
     expect(args0).to_have_count(2)
     args0.nth(0).fill(f'/tmp/{task_id}_1.txt')
@@ -193,7 +194,7 @@ def test_create_task_via_modal(page, gui_server):
 
     page.locator('button:has-text("Add Subtask")').click()
     expect(rows).to_have_count(2)
-    rows.nth(1).locator('.subtask-func').select_option(CFG_FUNCTION)
+    rows.nth(1).locator('.subtask-func').fill(CFG_FUNCTION)
     rows.nth(1).locator('.subtask-delay').fill('2')
     args1 = rows.nth(1).locator('.subtask-arg-input')
     args1.nth(0).fill(f'/tmp/{task_id}_2.txt')
@@ -285,7 +286,7 @@ def test_create_oneshot_task_via_modal_json(page, gui_server):
     expect(page.locator('#dateFields')).to_be_visible()
     page.locator('#t_date').fill(f'{target_date}T10:30')
     rows = page.locator('.subtask-row')
-    rows.nth(0).locator('.subtask-func').select_option(CFG_FUNCTION)
+    rows.nth(0).locator('.subtask-func').fill(CFG_FUNCTION)
     args0 = rows.nth(0).locator('.subtask-arg-input')
     args0.nth(0).fill(f'/tmp/{task_id}.txt')
     args0.nth(1).fill('oneshot from ui')
@@ -319,7 +320,7 @@ def test_create_cron_task_via_modal_json(page, gui_server):
     page.locator('#c_hour').fill('4')
     page.locator('#c_dow').fill('*')
     rows = page.locator('.subtask-row')
-    rows.nth(0).locator('.subtask-func').select_option(CFG_FUNCTION)
+    rows.nth(0).locator('.subtask-func').fill(CFG_FUNCTION)
     args0 = rows.nth(0).locator('.subtask-arg-input')
     args0.nth(0).fill(f'/tmp/{task_id}.txt')
     args0.nth(1).fill('cron from ui')
@@ -515,10 +516,17 @@ def test_modal_save_reachable_on_short_screen(page, gui_server):
         page.locator('#t_trigger').select_option('date')
         page.locator('#t_date').fill((datetime.now() + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'))
         rows = page.locator('.subtask-row')
-        rows.nth(0).locator('.subtask-func').select_option(CFG_FUNCTION)
+        rows.nth(0).locator('.subtask-func').fill(CFG_FUNCTION)
         page.locator('button:has-text("Add Subtask")').click()
         expect(rows).to_have_count(2)
-        rows.nth(1).locator('.subtask-func').select_option(CFG_FUNCTION)
+        rows.nth(1).locator('.subtask-func').fill(CFG_FUNCTION)
+        # Required args must be filled: empty ones block the save with a red border.
+        args_r0 = rows.nth(0).locator('.subtask-arg-input')
+        args_r0.nth(0).fill(f'/tmp/{task_id}_a.txt')
+        args_r0.nth(1).fill('short screen a')
+        args_r1 = rows.nth(1).locator('.subtask-arg-input')
+        args_r1.nth(0).fill(f'/tmp/{task_id}_b.txt')
+        args_r1.nth(1).fill('short screen b')
         page.locator('#modalForm button[type="submit"]').click()  # times out before the fix
         expect(page.locator('#taskModal')).to_be_hidden()
         page.wait_for_function(f'tasksData.some(t => t.id === "{task_id}")')
@@ -526,6 +534,77 @@ def test_modal_save_reachable_on_short_screen(page, gui_server):
         requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
     finally:
         page.set_viewport_size({'width': 1440, 'height': 1600})
+
+
+def test_save_blocked_when_required_arg_empty(page, gui_server):
+    # The red * on required args is enforced: an empty arg blocks the save,
+    # turns the field red with an inline message, and clearing it unblocks once filled.
+    task_id = f'gui_req_{str(uuid.uuid4())[:8]}'
+    page.locator('#addTaskBtn').click()
+    page.locator('#t_id').fill(task_id)
+    page.locator('#t_trigger').select_option('date')
+    page.locator('#t_date').fill((datetime.now() + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'))
+    func_input = page.locator('.subtask-row').nth(0).locator('.subtask-func')
+    func_input.fill(CFG_FUNCTION)
+    args0 = page.locator('.subtask-row').nth(0).locator('.subtask-arg-input')
+    expect(args0).to_have_count(2)
+
+    # Leave both required args empty: Save must not close the modal nor create the task.
+    page.locator('#modalForm button[type="submit"]').click()
+    expect(page.locator('#taskModal')).to_be_visible()
+    assert _api_task(gui_server, task_id) is None
+    expect(args0.nth(0)).to_have_class(re.compile('border-red-500'))
+    expect(args0.nth(1)).to_have_class(re.compile('border-red-500'))
+    errors = page.locator('.subtask-row').nth(0).locator('.field-error')
+    expect(errors).to_have_count(2)
+    expect(errors.first).to_contain_text('Required field')
+
+    # Optional kwargs are never required: ask_coffee-style kwarg fields stay unmarked.
+    # Filling only the first arg still blocks; filling both lets the save go through.
+    args0.nth(0).fill(f'/tmp/{task_id}.txt')
+    page.locator('#modalForm button[type="submit"]').click()
+    expect(page.locator('#taskModal')).to_be_visible()
+    expect(args0.nth(0)).not_to_have_class(re.compile('border-red-500'))
+    expect(args0.nth(1)).to_have_class(re.compile('border-red-500'))
+
+    args0.nth(1).fill('required arg test')
+    page.locator('#modalForm button[type="submit"]').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
+    page.wait_for_function(f'tasksData.some(t => t.id === "{task_id}")')
+    assert _api_task(gui_server, task_id) is not None
+    requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+
+
+def test_subtask_reorder_via_drag(page):
+    # The ⠿ handle reorders subtask rows live (HTML5 DnD); collectSubtasks() then
+    # saves the new DOM order and delays travel with their row (user updates them).
+    page.locator('#addTaskBtn').click()
+    page.locator('button:has-text("Add Subtask")').click()
+    page.locator('button:has-text("Add Subtask")').click()
+    rows = page.locator('.subtask-row')
+    expect(rows).to_have_count(3)
+    for idx, delay in enumerate(['1', '2', '3']):
+        rows.nth(idx).locator('.subtask-delay').fill(delay)
+
+    # Deterministic drag: pick row 0 by its handle, dragover the bottom half of row 2.
+    page.evaluate("""() => {
+        const rows = [...document.querySelectorAll('.subtask-row')];
+        const handle = rows[0].querySelector('.subtask-drag-handle');
+        const dt = new DataTransfer();
+        handle.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        const target = rows[2];
+        const rect = target.getBoundingClientRect();
+        target.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt, clientY: rect.bottom - 5 }));
+        handle.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+    }""")
+
+    delays = page.evaluate("[...document.querySelectorAll('.subtask-row .subtask-delay')].map(i => i.value)")
+    assert delays == ['2', '3', '1'], f'Drag reorder failed, delays in DOM order: {delays}'
+    # The moved row keeps its id/handle wiring: removing it still works.
+    page.locator('.subtask-row').last.locator('button:has-text("Remove")').click()
+    expect(page.locator('.subtask-row')).to_have_count(2)
+    page.locator('#modalForm button:has-text("Cancel")').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
 
 
 def test_add_and_delete_user_theme_via_manager(page, gui_server):
@@ -587,14 +666,28 @@ def test_utils_methods_discovered(page, gui_server):
     assert entry is not None, 'Utils method missing from the function index'
     assert entry['is_mcp_server'] is False
     assert entry['class_name'] == 'Utils'
-    assert [a['name'] for a in entry['args']] == ['message', 'channel', 'files']
+    # Positional params with a default value are optional: only 'message' is required.
+    assert [a['name'] for a in entry['args']] == ['message']
+    assert [a['name'] for a in entry['kwargs']] == ['channel', 'files']
+    # setMultiroomVolume(volume, location=None): location must not be a required arg.
+    volume_entry = functions.get('conf_manager.Utils.setMultiroomVolume')
+    assert volume_entry is not None
+    assert [a['name'] for a in volume_entry['args']] == ['volume']
+    assert [a['name'] for a in volume_entry['kwargs']] == ['location']
     assert 'conf_manager.wrapper' not in functions  # nested decorator internals stay out
 
     page.locator('#addTaskBtn').click()
-    func_select = page.locator('.subtask-row').nth(0).locator('.subtask-func')
-    func_select.select_option('conf_manager.Utils.send_discord_notification')
+    func_input = page.locator('.subtask-row').nth(0).locator('.subtask-func')
+    func_list = page.locator('.subtask-row').nth(0).locator('.subtask-func-list')
+    func_input.fill('multi')
+    expect(func_list).to_be_visible()
+    expect(func_list).to_contain_text('send_command_multiroom')
+    expect(func_list).not_to_contain_text('write_file_task')
+    func_input.fill('conf_manager.Utils.send_discord_notification')
     args0 = page.locator('.subtask-row').nth(0).locator('.subtask-arg-input')
-    expect(args0).to_have_count(3)
+    expect(args0).to_have_count(1)  # only 'message' is required
+    kwargs0 = page.locator('.subtask-row').nth(0).locator('.subtask-kwarg-input')
+    expect(kwargs0).to_have_count(2)  # channel/files have defaults: optional, no * enforcement
     page.locator('#modalForm button:has-text("Cancel")').click()
     expect(page.locator('#taskModal')).to_be_hidden()
 
@@ -614,3 +707,29 @@ def test_utils_method_execution(gui_server):
             break
         time.sleep(CFG_CLEANUP_POLL_SECONDS)
     assert cleaned, f'Utils task {task_id} stayed in tasks.json after execution'
+
+
+def test_func_filter_dropdown(page, gui_server):
+    # The function field filters by substring; dropdown click and Enter select without submitting.
+    page.locator('#addTaskBtn').click()
+    func_input = page.locator('.subtask-row').nth(0).locator('.subtask-func')
+    func_list = page.locator('.subtask-row').nth(0).locator('.subtask-func-list')
+
+    func_input.fill('write_file')
+    expect(func_list).to_be_visible()
+    func_list.locator('.func-option', has_text='mcp_server.write_file_task').click()
+    expect(func_input).to_have_value('mcp_server.write_file_task')
+    args0 = page.locator('.subtask-row').nth(0).locator('.subtask-arg-input')
+    expect(args0).to_have_count(2)
+
+    func_input.fill('subtraction')
+    func_input.press('Enter')
+    expect(func_input).to_have_value('mcp_server.subtraction')
+    expect(page.locator('#taskModal')).to_be_visible()  # Enter did not submit the form
+
+    func_input.fill('write')
+    expect(func_list).to_be_visible()
+    page.locator('#modalTitle').click()
+    expect(func_list).to_be_hidden()
+    page.locator('#modalForm button:has-text("Cancel")').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
