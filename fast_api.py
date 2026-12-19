@@ -1,29 +1,32 @@
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from fastapi import Depends
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
+"""FastAPI scheduler service: REST routes, Basic auth, STT upload and browser UI serving."""
+
+import asyncio
+import functools
+import ipaddress
+import json
+import logging
+import os
+import secrets
+import sys
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import uvicorn
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import uvicorn
-from typing import Dict, Any, Optional, List
-import json
-import sys
-import os
-import ipaddress
-import secrets
-import asyncio
-import threading
-import functools
-from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-from pathlib import Path
-from common.conf_manager import cfg, Utils
-from common.llm_client import llm
-import logging
+
 logger = logging.getLogger(__name__)
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from scheduler import scheduler, MCPManager
+from common.conf_manager import cfg, Utils
+from common.llm_client import llm
+from scheduler import MCPManager, scheduler
 
 STT_HTTP_PORT = 9501
 STT_DIR = "/tmp/audio"
@@ -59,7 +62,7 @@ def check_credentials(request: Request, credentials: Optional[HTTPBasicCredentia
     if not credentials:
         raise HTTPException(
             status_code=401,
-            detail="Identifiants incorrects",
+            detail="Invalid credentials",
             headers={"WWW-Authenticate": "Basic"},
         )
     correct_username = secrets.compare_digest(credentials.username, cfg.system.user)
@@ -67,7 +70,7 @@ def check_credentials(request: Request, credentials: Optional[HTTPBasicCredentia
     if not (correct_username and correct_password):
         raise HTTPException(
             status_code=401,
-            detail="Identifiants incorrects",
+            detail="Invalid credentials",
             headers={"WWW-Authenticate": "Basic"},
         )
     return credentials.username
@@ -84,110 +87,60 @@ app.add_middleware(
 
 SERVER_IP = Utils.get_server_ip()
 
-class Task(BaseModel):
-    """Scheduled task definition model
-
-    Role: Represents a scheduled task with its configuration and execution parameters.
-
-    Methods:
-        id (str): Unique identifier for the task.
-        function (str): Function name to execute when triggered.
-        trigger_type (str): Type of trigger mechanism (cron, date-based).
-        description (Optional[str]): Human-readable description of the task.
-        cron (Optional[Dict[str, str]]): Cron expression parameters if applicable.
-        run_date (Optional[str]): Specific execution date for one-time tasks.
-        args (Optional[List[Any]]): Arguments to pass to the function.
-        kwargs (Optional[Dict[str, Any]]): Keyword arguments to pass to the function.
-        status (Optional[str]): Current execution status ("ok", "error").
-        state (Optional[str]): Task lifecycle state ("active", "paused").
-        skip_next (Optional[List[int]]): List of executions to skip.
-        end_date (Optional[str]): Scheduled termination date for task.
-        hidden (Optional[str]): Visibility flag for UI display.
-    """
-    id: str
+class SubTask(BaseModel):
+    """One function call inside a complex task, with an optional delay after the previous subtask."""
     function: str
+    args: Optional[List[Any]] = []
+    kwargs: Optional[Dict[str, Any]] = {}
+    delay_minutes: Optional[float] = 0
+    description: Optional[str] = ""
+
+class Task(BaseModel):
+    """Scheduled task: trigger config, ordered subtasks, execution state and UI theme."""
+    id: str
+    function: Optional[str] = ""
     trigger_type: str
     description: Optional[str] = ""
     cron: Optional[Dict[str, str]] = None
     run_date: Optional[str] = None
     args: Optional[List[Any]] = []
     kwargs: Optional[Dict[str, Any]] = {}
+    subtasks: Optional[List[SubTask]] = None
     status: Optional[str] = "ok"
     state: Optional[str] = "active"
     skip_next: Optional[List[int]] = []
     end_date: Optional[str] = None
     hidden: Optional[str] = None
+    theme: Optional[str] = ""
 
 class ConfigResponse(BaseModel):
-    """Configuration response model
-
-    Role: Returns current scheduler configuration settings to clients.
-
-    Methods:
-        days_to_show (int): Number of days in the calendar view to display.
-        show_hidden (Optional[bool]): Whether hidden tasks are visible.
-    """
+    """Current scheduler configuration returned to clients."""
     days_to_show: int
     show_hidden: Optional[bool] = False
 
 class ConfigRequest(BaseModel):
-    """Configuration update request model
-
-    Role: Accepts configuration changes from clients for scheduler settings.
-
-    Methods:
-        days_to_show (int): Number of calendar days to display in UI.
-        show_hidden (Optional[bool]): Flag to toggle hidden task visibility.
-    """
+    """Configuration update accepted from clients."""
     days_to_show: int
     show_hidden: Optional[bool] = False
 
 class TaskResponse(BaseModel):
-    """Task operation response model
-
-    Role: Standardized response for all task-related API operations.
-
-    Methods:
-        success (bool): Indicates whether the operation completed successfully.
-        message (str): Human-readable status or error message.
-        task_id (Optional[str]): Identifier of affected task if applicable.
-        next_execution (Optional[str]): Next scheduled execution timestamp.
-    """
+    """Standardized response for task operations."""
     success: bool
     message: str
     task_id: Optional[str] = None
     next_execution: Optional[str] = None
 
 class TaskListResponse(BaseModel):
-    """Task list response model
-
-    Role: Returns complete list of all configured tasks in the scheduler.
-
-    Methods:
-        tasks (List[Dict[str, Any]]): List of task dictionaries with full details.
-    """
+    """Complete list of configured tasks."""
     tasks: List[Dict[str, Any]]
 
 class RescheduleRequest(BaseModel):
-    """Task rescheduling request model
-
-    Role: Accepts new scheduling parameters for modifying existing task timing.
-
-    Methods:
-        new_cron_params (Dict[str, str]): Updated cron expression values.
-        end_date (str): Optional termination date to set on the task.
-    """
+    """New scheduling parameters for an existing task."""
     new_cron_params: Dict[str, str]
     end_date: str
 
 class SkipRequest(BaseModel):
-    """Task skip request model
-
-    Role: Accepts instructions for skipping future executions of a scheduled task.
-
-    Methods:
-        number (int): Number of upcoming executions to skip.
-    """
+    """Number of upcoming executions to skip."""
     number: int
 
 @app.get("/", tags=["General"])
@@ -214,6 +167,10 @@ def list_tasks(username: str = Depends(check_credentials)):
 @app.post("/tasks", tags=["Tasks"], response_model=TaskResponse)
 def add_task(task: Task, username: str = Depends(check_credentials)):
     try:
+        if task.subtasks:
+            for idx, subtask in enumerate(task.subtasks):
+                if (subtask.delay_minutes or 0) < 0:
+                    raise HTTPException(status_code=400, detail=f"SubTask #{idx} has a negative delay_minutes")
         task_dict = task.dict()
         current_scheduler.add_task(task_dict)
         next_execution = current_scheduler._next_execution(task.id)
@@ -231,6 +188,10 @@ def modify_task(task_id: str, task: Task, username: str = Depends(check_credenti
     try:
         if task.id != task_id:
             raise HTTPException(status_code=400, detail="Task ID in path and body must match")
+        if task.subtasks:
+            for idx, subtask in enumerate(task.subtasks):
+                if (subtask.delay_minutes or 0) < 0:
+                    raise HTTPException(status_code=400, detail=f"SubTask #{idx} has a negative delay_minutes")
         task_dict = task.dict()
         current_scheduler.modify_task(task_dict)
         next_execution = current_scheduler._next_execution(task_id)

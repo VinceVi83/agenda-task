@@ -1,9 +1,13 @@
-import subprocess
-from fastmcp import FastMCP
-from datetime import datetime
-from common.conf_manager import cfg, Utils
+"""Example FastMCP server exposing discord, multiroom, weather and file-writing tools."""
 
 import logging
+import subprocess
+from datetime import datetime
+
+from fastmcp import FastMCP
+
+from common.conf_manager import cfg, Utils
+
 logger = logging.getLogger(__name__)
 mcp = FastMCP("My Super Server")
 

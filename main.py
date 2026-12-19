@@ -1,21 +1,25 @@
+"""Service entry point: CLI flags and Uvicorn startup for the scheduler API."""
+
 import argparse
-import os
-import ast
-import json
-import sys
-import contextlib
-import subprocess
-import time
-import importlib
 import asyncio
-import nest_asyncio
+import ast
+import contextlib
+import importlib
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
 from datetime import datetime
 from typing import Any, Dict, List
-from common.conf_manager import cfg
+
+import nest_asyncio
 from mcp import ClientSession
 from mcp.client.sse import sse_client
 
-import logging
+from common.conf_manager import cfg
+
 logger = logging.getLogger(__name__)
 
 @contextlib.contextmanager

@@ -1,30 +1,31 @@
-from datetime import datetime, timezone
-from typing import Dict, Any, Optional
+"""APScheduler integration: task persistence, cron/date triggers, complex-task chains and MCP/static dispatch."""
+
+import asyncio
 import ast
+import copy
 import inspect
-import re
 import json
 import logging
-import json
 import os
-import sys
-from pathlib import Path
+import re
 import subprocess
-import copy
-import asyncio
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
+
 import nest_asyncio
-import asyncio
-from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.events import EVENT_ALL
 from apscheduler.jobstores.base import JobLookupError
+from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
-from apscheduler.events import EVENT_ALL
 from mcp import ClientSession
 from mcp.client.sse import sse_client
-from datetime import datetime, timezone, timedelta
+
 from common.conf_manager import cfg
 
-import logging
 logger = logging.getLogger(__name__)
 
 class MCPManager:
@@ -346,6 +347,9 @@ class scheduler:
         add_skip(self, task_id, number) : Add a number to the skip_next list of a task.
         remove_skip(self, task_id, number) : Remove a number from the skip_next list of a task.
         _handle_skip_next(self, task) : Handle skip_next logic for a task.
+        _migrate_task(self, task) : Normalize a task to the subtasks (complex task) format.
+        _execute_complex_task(self, task) : Execute subtasks sequentially with cumulative delays.
+        _run_single_task(self, entry) : Dispatch one function entry (static script or MCP).
         shutdown(self) : Shutdown the scheduler.
     """
     def __init__(self, mcp_manager):
@@ -631,17 +635,64 @@ func(*{args}, **{kwargs})
             if hasattr(self, 'manager') and not self.manager.ready.is_set():
                 run_async_task(self.manager.ready.wait())
 
-            function_full_name = task.get("function", "")
-            if function_full_name in self.functions and not self.functions[function_full_name].get("is_mcp_server"):
-                logger.error('_execute_task_wrapper_simple')
-                self._execute_task_wrapper_simple(task)
+            if task.get('subtasks'):
+                self._execute_complex_task(task)
             else:
-                logger.info(f"Call {function_full_name} from MCP server...")
-                run_async_task(self._execute_mcp_task_via_sse(task))
+                self._run_single_task(task)
             self._cleanup_task(task)
             logger.info(f"Task {task.get('id')} executed")
         except Exception as e:
             logger.error(f"Execution error: {e}", exc_info=True)
+
+    def _run_single_task(self, entry: Dict[str, Any]):
+        function_full_name = entry.get("function", "")
+        if function_full_name in self.functions and not self.functions[function_full_name].get("is_mcp_server"):
+            self._execute_task_wrapper_simple(entry)
+        else:
+            logger.info(f"Call {function_full_name} from MCP server...")
+
+            def run_async_task(coro):
+                return asyncio.run(coro)
+
+            run_async_task(self._execute_mcp_task_via_sse(entry))
+
+    def _execute_complex_task(self, task: Dict[str, Any]):
+        task_id = task.get('id')
+        subtasks = task.get('subtasks') or []
+        logger.info(f"Complex task {task_id} starting: {len(subtasks)} subtask(s)")
+        for idx, subtask in enumerate(subtasks):
+            function_full_name = subtask.get('function') or task.get('function', '')
+            if not function_full_name:
+                logger.warning(f"Complex task {task_id} subtask #{idx} has no function, skipped")
+                continue
+            delay_minutes = float(subtask.get('delay_minutes') or 0)
+            if idx > 0 and delay_minutes > 0:
+                logger.info(f"Complex task {task_id} subtask #{idx} waiting {delay_minutes} minute(s) after previous subtask")
+                time.sleep(delay_minutes * 60)
+            entry = copy.deepcopy(subtask)
+            entry['function'] = function_full_name
+            entry.setdefault('args', [])
+            entry.setdefault('kwargs', {})
+            entry['id'] = f"{task_id}#{idx}"
+            logger.info(f"Complex task {task_id} executing subtask #{idx}: {function_full_name}")
+            self._run_single_task(entry)
+        logger.info(f"Complex task {task_id} chain completed")
+
+    def _migrate_task(self, task: Dict[str, Any]) -> Dict[str, Any]:
+        if not task.get('subtasks') and task.get('function'):
+            task['subtasks'] = [{
+                'function': task.get('function', ''),
+                'args': task.get('args') or [],
+                'kwargs': task.get('kwargs') or {},
+                'delay_minutes': 0,
+                'description': ''
+            }]
+        if 'theme' not in task:
+            if str(task.get('hidden') or '').strip().lower() == 'yes':
+                task['theme'] = 'hide'
+            else:
+                task['theme'] = ''
+        return task
 
     def _cleanup_task(self, task: dict):
         task_id = task.get('id')
@@ -697,6 +748,7 @@ func(*{args}, **{kwargs})
             raise
 
     def add_task(self, task: Dict[str, Any], on_load: bool = False):
+        self._migrate_task(task)
         task_id = task.get('id')
         trigger_type = task.get('trigger_type')
         function_full_name = task.get('function')
@@ -865,6 +917,15 @@ func(*{args}, **{kwargs})
         return False
 
     def _load_existing_tasks(self):
+        migrated = False
+        for task in self.tasks:
+            if not task.get('subtasks') and task.get('function'):
+                self._migrate_task(task)
+                migrated = True
+        if migrated:
+            save_json(self.tasks_json_path, self.tasks)
+            logger.info("Legacy tasks migrated to complex-task (subtasks) format")
+
         tasks_to_remove = []
         for task in self.tasks:
             try:

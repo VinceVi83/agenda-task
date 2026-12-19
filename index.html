@@ -36,9 +36,16 @@
                         <label for="daysToShow" class="text-sm text-[#8b949e]">Days:</label>
                         <input type="number" id="daysToShow" min="3" max="7" class="w-14 bg-transparent text-white focus:outline-none font-medium">
                     </div>
-                    <button id="toggleHiddenBtn" onclick="toggleShowHidden()" class="text-sm font-medium transition-colors flex items-center gap-1.5 text-[#8b949e] hover:text-white">
-                        <span id="toggleHiddenIcon">👁️‍🗨️</span> <span id="toggleHiddenText">Show Hidden</span>
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <label for="themeFilter" class="text-sm text-[#8b949e]">Theme:</label>
+                        <select id="themeFilter" onchange="onThemeFilterChange()" class="bg-[#0d1117] border border-[#30363d] rounded px-2 py-1 text-sm text-white focus:outline-none cursor-pointer">
+                            <option value="all">All</option>
+                            <option value="notheme">No theme</option>
+                            <option value="hide">Hide</option>
+                            <option value="theme1">Theme 1</option>
+                            <option value="theme2">Theme 2</option>
+                        </select>
+                    </div>
                 </div>
                 <button onclick="openModal('add')" class="bg-[#238636] hover:bg-[#2ea043] text-white px-4 py-2 rounded text-sm font-semibold transition-colors flex items-center gap-1">
                     <span>➕ Add</span>
@@ -178,13 +185,17 @@
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs font-semibold text-[#8b949e] uppercase mb-1">Target Function</label>
-                        <select id="t_func" class="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500">
-                        </select>
-                    </div>
-                    <div>
                         <label class="block text-xs font-semibold text-[#8b949e] uppercase mb-1">Description / Role</label>
                         <textarea id="t_desc" rows="1" class="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500"></textarea>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-[#8b949e] uppercase mb-1">Theme</label>
+                        <select id="t_theme" class="w-full bg-[#0d1117] border border-[#30363d] rounded p-2 text-white focus:outline-none focus:border-blue-500">
+                            <option value="">No theme</option>
+                            <option value="theme1">Theme 1</option>
+                            <option value="theme2">Theme 2</option>
+                            <option value="hide">Hide</option>
+                        </select>
                     </div>
                 </div>
 
@@ -222,8 +233,13 @@
                 </div>
 
                 <div>
-                    <span class="text-xs font-bold text-white block mb-2">Function Arguments</span>
-                    <div id="argsContainer" class="space-y-2">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-white block">Subtasks (executed in order)</span>
+                        <button type="button" onclick="addSubtaskRow()" class="bg-[#238636] hover:bg-[#2ea043] text-white px-3 py-1 rounded text-xs font-semibold transition-colors flex items-center gap-1">
+                            <span>➕ Add Subtask</span>
+                        </button>
+                    </div>
+                    <div id="subtasksContainer" class="space-y-3">
                     </div>
                 </div>
 
@@ -244,7 +260,7 @@
         let currentMode = "add";
         let selectedTaskId = null;
         let daysToShow = 7;
-        let showHidden = false;
+        let themeFilter = 'all';
 
         async function init() {
             await fetchConfig();
@@ -263,14 +279,12 @@
                 if (res.ok) {
                     const data = await res.json();
                     daysToShow = data.days_to_show || 7;
-                    showHidden = data.show_hidden || false;
                 }
             } catch(e) { 
                 daysToShow = 7;
-                showHidden = false;
             }
             document.getElementById('daysToShow').value = daysToShow;
-            updateHiddenButtonUI();
+            document.getElementById('themeFilter').value = themeFilter;
         }
 
         async function saveGlobalConfig() {
@@ -278,30 +292,29 @@
                 await fetch('/config', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ days_to_show: daysToShow, show_hidden: showHidden })
+                    body: JSON.stringify({ days_to_show: daysToShow })
                 });
             } catch(e){
                 console.error("Error saving config", e);
             }
         }
 
-        async function toggleShowHidden() {
-            showHidden = !showHidden;
-            updateHiddenButtonUI();
-            await saveGlobalConfig();
+        function onThemeFilterChange() {
+            themeFilter = document.getElementById('themeFilter').value;
             render();
         }
 
-        function updateHiddenButtonUI() {
-            const btn = document.getElementById('toggleHiddenBtn');
-            const text = document.getElementById('toggleHiddenText');
-            if (showHidden) {
-                btn.className = "text-sm font-medium transition-colors flex items-center gap-1.5 text-blue-400 hover:text-blue-300";
-                text.textContent = "Show";
-            } else {
-                btn.className = "text-sm font-medium transition-colors flex items-center gap-1.5 text-[#8b949e] hover:text-white";
-                text.textContent = "Hide";
-            }
+        function getEffectiveTheme(task) {
+            const theme = String(task.theme || '').trim().toLowerCase();
+            if (theme) return theme;
+            return String(task.hidden || '').trim().toLowerCase() === 'yes' ? 'hide' : '';
+        }
+
+        function themeMatchesFilter(task) {
+            const effective = getEffectiveTheme(task);
+            if (themeFilter === 'all') return true;
+            if (themeFilter === 'notheme') return effective === '';
+            return effective === themeFilter;
         }
 
         async function fetchFunctions() {
@@ -310,7 +323,7 @@
                 if (res.ok) {
                     const data = await res.json();
                     functionsData = data.functions || data || {};
-                    populateFunctionsDropdown();
+                    refreshAllSubtaskFuncOptions();
                 }
             } catch(e) { 
                 try {
@@ -318,31 +331,12 @@
                     if (resFallback.ok) {
                         const data = await resFallback.json();
                         functionsData = data.functions || data || {};
-                        populateFunctionsDropdown();
+                        refreshAllSubtaskFuncOptions();
                     }
                 } catch(err) {
                     functionsData = {}; 
                 }
             }
-        }
-
-        function populateFunctionsDropdown() {
-            const select = document.getElementById('t_func');
-            if (!select) return;
-            select.innerHTML = '<option value="">-- Select a function --</option>';
-            Object.keys(functionsData).sort().forEach(funcName => {
-                const opt = document.createElement('option');
-                opt.value = funcName;
-                opt.textContent = funcName;
-                select.appendChild(opt);
-            });
-            
-            select.removeEventListener('change', renderArgInputsEventHandler);
-            select.addEventListener('change', renderArgInputsEventHandler);
-        }
-
-        function renderArgInputsEventHandler() {
-            renderArgInputs();
         }
 
         async function refreshData() {
@@ -405,7 +399,7 @@
                 const res = await fetch('/functions');
                 if (res.ok) {
                     const data = await res.json();
-                    // Gère le cas où l'API renvoie {"functions": {...}} ou directement le dictionnaire
+                    // Handles both {"functions": {...}} envelope and a plain dictionary
                     const functionsList = data.functions || data;
                     availableFunctionsCache = functionsList;
                     
@@ -605,7 +599,7 @@
             try {
                 sttStream = await navigator.mediaDevices.getUserMedia({ audio: true });
             } catch (e) {
-                sttSetStatus('Micro refusé ou indisponible (HTTPS requis)', '#f85149');
+                sttSetStatus('Microphone denied or unavailable (HTTPS required)', '#f85149');
                 sttHolding = false;
                 return;
             }
@@ -782,7 +776,7 @@
             for (let i = 0; i < 7; i++) {
                 let dayDate = new Date();
                 dayDate.setDate(dayDate.getDate() + i);
-                let todaysTasks = tasksData.filter(t => isTaskOnDay(t, dayDate) && (showHidden || t.hidden !== 'yes'));
+                let todaysTasks = tasksData.filter(t => isTaskOnDay(t, dayDate) && themeMatchesFilter(t));
                 todaysTasks.sort((a, b) => getTaskSortKey(a).localeCompare(getTaskSortKey(b)));
                 todaysTasks.forEach(t => {
                     chronology.push({ date: dayDate.toDateString(), id: t.id });
@@ -818,8 +812,7 @@
                 
                 let todaysTasks = tasksData.filter(t => {
                     const isTargetDay = isTaskOnDay(t, dayDate);
-                    const isHidden = t.hidden && String(t.hidden).trim().toLowerCase() === 'yes';
-                    return isTargetDay && (showHidden || !isHidden);
+                    return isTargetDay && themeMatchesFilter(t);
                 });
                 todaysTasks.sort((a, b) => getTaskSortKey(a).localeCompare(getTaskSortKey(b)));
 
@@ -830,6 +823,8 @@
                     const skips = task.skip_next || [];
                     const skipTarget = getGlobalSkipIndex(task.id, dayDate);
                     const isSkipped = skips.includes(skipTarget);
+                    const theme = getEffectiveTheme(task);
+                    const themeLabel = theme ? ({theme1: 'Theme 1', theme2: 'Theme 2', hide: 'Hide'})[theme] || theme : '';
                     
                     let heureRun = "--:--";
 
@@ -857,6 +852,12 @@
                         cardStyles += "bg-[#261a1a] border-l-[#ff5a5a]";
                     } else if (statusStr === 'pause' || statusStr === 'paused') {
                         cardStyles += "bg-[#26211a] border-l-[#ffa23e]";
+                    } else if (theme === 'theme1') {
+                        cardStyles += "bg-[#211a26] border-l-[#a371f7]";
+                    } else if (theme === 'theme2') {
+                        cardStyles += "bg-[#1a2226] border-l-[#39c5cf]";
+                    } else if (theme === 'hide') {
+                        cardStyles += "bg-[#1f242c] border-l-[#8b949e] opacity-60";
                     } else if (stateStr === 'rescheduled') {
                         cardStyles += "bg-[#1a2620] border-l-[#56d364] rescheduled-pattern";
                     } else {
@@ -872,8 +873,8 @@
                         <div class="bg-[#161b22] border border-[#21262d] rounded-xl p-2 flex flex-col gap-2">
                             <div class="${cardStyles}">
                                 <div class="text-[10px] font-bold tracking-wider uppercase">${badgeText}</div>
-                                <div class="text-base font-bold text-white truncate" title="${task.id}">${task.id}</div>
-                                <div class="text-xs truncate">⚙️ ${funcName}()</div>
+                                <div class="text-base font-bold text-white truncate" title="${task.id}">${task.id}${themeLabel ? ` <span class="text-[10px] font-normal text-[#8b949e]" title="Theme: ${themeLabel}">🎨</span>` : ''}</div>
+                                <div class="text-xs truncate">⚙️ ${funcName}()${task.subtasks && task.subtasks.length > 1 ? ` <span class="text-[#8b949e]">(+${task.subtasks.length - 1})</span>` : ''}</div>
                                 <div class="text-xs truncate">🕒 ${heureRun}</div>
                                 <div class="text-xs text-[#8b949e] line-clamp-2">${displayDesc}</div>
                             </div>
@@ -904,10 +905,7 @@
                 return;
             }
 
-            const filteredTasks = tasksData.filter(t => {
-            const isHidden = t.hidden && String(t.hidden).trim().toLowerCase() === 'yes';
-                return showHidden || !isHidden;
-            });
+            const filteredTasks = tasksData.filter(t => themeMatchesFilter(t));
 
             if (filteredTasks.length === 0) {
                 tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-[#8b949e] italic">No configured tasks.</td></tr>`;
@@ -996,8 +994,8 @@
                 t_id_input.disabled = true;
                 t_trigger_select.value = task.trigger_type;
                 t_trigger_select.disabled = true;
-                document.getElementById('t_func').value = task.function || '';
                 document.getElementById('t_desc').value = task.description || '';
+                document.getElementById('t_theme').value = getEffectiveTheme(task);
                 const isCron = task.trigger_type === 'cron';
                 const isRescheduled = task.state === 'rescheduled';
 
@@ -1024,6 +1022,14 @@
                     const rawD = task.date || task.run_date;
                     document.getElementById('t_date').value = rawD.substring(0, 16);
                 }
+                
+                const subtasksContainer = document.getElementById('subtasksContainer');
+                subtasksContainer.innerHTML = '';
+                if (task.subtasks && task.subtasks.length > 0) {
+                    task.subtasks.forEach(st => addSubtaskRow(st));
+                } else {
+                    addSubtaskRow({ function: task.function || '', args: task.args || [], kwargs: task.kwargs || {} });
+                }
             } else {
                 title.textContent = "Add New Task";
                 t_id_input.disabled = false;
@@ -1033,10 +1039,14 @@
                 let tomorrow = new Date();
                 tomorrow.setDate(tomorrow.getDate() + 1);
                 document.getElementById('t_date').value = tomorrow.toISOString().substring(0, 16);
+                
+                const subtasksContainer = document.getElementById('subtasksContainer');
+                subtasksContainer.innerHTML = '';
+                addSubtaskRow();
             }
 
+            refreshAllSubtaskFuncOptions();
             toggleTriggerFields();
-            renderArgInputs(task);
         }
 
         function closeModal() {
@@ -1079,30 +1089,105 @@
 
         document.getElementById('t_temp').addEventListener('change', toggleTriggerFields);
 
-        function renderArgInputs(task = null) {
-            const funcName = document.getElementById('t_func').value;
-            const container = document.getElementById('argsContainer');
-            container.innerHTML = '';
+        function refreshSubtaskFuncOptions(row) {
+            const sel = row.querySelector('.subtask-func');
+            if (!sel) return;
+            const current = sel.value;
+            const optionsHtml = Object.keys(functionsData).sort().map(f =>
+                `<option value="${f}" ${f === current ? 'selected' : ''}>${f}</option>`
+            ).join('');
+            sel.innerHTML = `<option value="">-- Select --</option>${optionsHtml}`;
+            if (current) renderSubtaskArgs(row.id);
+        }
 
-            if (!functionsData[funcName]) return;
-            const argsMeta = functionsData[funcName].args || [];
-            const kwargsMeta = functionsData[funcName].kwargs || [];
+        function refreshAllSubtaskFuncOptions() {
+            document.querySelectorAll('.subtask-row').forEach(refreshSubtaskFuncOptions);
+        }
+
+        function addSubtaskRow(subtaskData = null) {
+            const container = document.getElementById('subtasksContainer');
+            const rowId = `subtask_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
             
-            if (argsMeta.length === 0 && kwargsMeta.length === 0) {
-                container.innerHTML = `<p class="text-xs text-[#8b949e] italic">This function takes no parameters.</p>`;
+            const row = document.createElement('div');
+            row.className = 'subtask-row p-3 bg-[#161b22] border border-[#30363d] rounded-lg space-y-2';
+            row.id = rowId;
+            
+            const funcOptions = Object.keys(functionsData).sort().map(f => 
+                `<option value="${f}" ${subtaskData && subtaskData.function === f ? 'selected' : ''}>${f}</option>`
+            ).join('');
+            
+            row.innerHTML = `
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold text-white">Subtask</span>
+                    <button type="button" onclick="removeSubtaskRow('${rowId}')" class="text-red-500 hover:text-red-400 text-xs">🗑️ Remove</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[10px] text-[#8b949e] uppercase mb-1">Function <span class="text-red-500">*</span></label>
+                        <select class="subtask-func w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm" onchange="renderSubtaskArgs('${rowId}')">
+                            <option value="">-- Select --</option>
+                            ${funcOptions}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] text-[#8b949e] uppercase mb-1">Delay after previous (minutes)</label>
+                        <input type="number" step="0.1" min="0" value="${subtaskData ? (subtaskData.delay_minutes || 0) : 0}" 
+                               class="subtask-delay w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-[10px] text-[#8b949e] uppercase mb-1">Description (optional)</label>
+                    <input type="text" value="${subtaskData ? (subtaskData.description || '') : ''}" 
+                           class="subtask-desc w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm">
+                </div>
+                <div class="subtask-args-container space-y-2" data-row-id="${rowId}"></div>
+            `;
+            
+            container.appendChild(row);
+            if (subtaskData) {
+                renderSubtaskArgs(rowId, subtaskData);
+            }
+        }
+
+        function removeSubtaskRow(rowId) {
+            const row = document.getElementById(rowId);
+            if (row) row.remove();
+        }
+
+        function renderSubtaskArgs(rowId, subtaskData = null) {
+            const row = document.getElementById(rowId);
+            if (!row) return;
+            
+            const funcSelect = row.querySelector('.subtask-func');
+            const argsContainer = row.querySelector('.subtask-args-container');
+            const funcName = funcSelect.value;
+            
+            argsContainer.innerHTML = '';
+            
+            if (!funcName || !functionsData[funcName]) {
+                argsContainer.innerHTML = '<p class="text-xs text-[#8b949e] italic">Select a function to see its parameters.</p>';
                 return;
             }
-
+            
+            const funcMeta = functionsData[funcName];
+            const argsMeta = funcMeta.args || [];
+            const kwargsMeta = funcMeta.kwargs || [];
+            
+            if (argsMeta.length === 0 && kwargsMeta.length === 0) {
+                argsContainer.innerHTML = '<p class="text-xs text-[#8b949e] italic">This function takes no parameters.</p>';
+                return;
+            }
+            
             argsMeta.forEach((arg, idx) => {
                 let defaultVal = "";
                 let exampleText = "";
                 if (arg.example !== undefined) {
-                    exampleText = String(arg.example).replace(/^['"]|['"]$/g, '');
+                    exampleText = String(arg.example).replace(/^['\"]|['\"]$/g, '');
                 }
-                if (task && task.args && task.args[idx] !== undefined) {
-                    defaultVal = String(task.args[idx]);
+                if (subtaskData && subtaskData.args && subtaskData.args[idx] !== undefined) {
+                    defaultVal = String(subtaskData.args[idx]);
                 }
-
+                
                 const wrapper = document.createElement('div');
                 wrapper.innerHTML = `
                     <div class="flex items-center gap-1.5 relative group mb-1">
@@ -1114,21 +1199,22 @@
                         </div>
                         ` : ''}
                     </div>
-                    <input type="text" data-arg-idx="${idx}" value="${defaultVal}" placeholder="${exampleText}" required class="arg-input w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm">
+                    <input type="text" data-arg-idx="${idx}" value="${defaultVal}" placeholder="${exampleText}" 
+                           class="subtask-arg-input w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm">
                 `;
-                container.appendChild(wrapper);
+                argsContainer.appendChild(wrapper);
             });
-
+            
             kwargsMeta.forEach((kwarg) => {
                 let defaultVal = "";
                 let exampleText = "";
                 if (kwarg.example !== undefined) {
-                    exampleText = String(kwarg.example).replace(/^['"]|['"]$/g, '');
+                    exampleText = String(kwarg.example).replace(/^['\"]|['\"]$/g, '');
                 }
-                if (task && task.kwargs && task.kwargs[kwarg.name] !== undefined) {
-                    defaultVal = String(task.kwargs[kwarg.name]);
+                if (subtaskData && subtaskData.kwargs && subtaskData.kwargs[kwarg.name] !== undefined) {
+                    defaultVal = String(subtaskData.kwargs[kwarg.name]);
                 }
-
+                
                 const wrapper = document.createElement('div');
                 wrapper.innerHTML = `
                     <div class="flex items-center gap-1.5 relative group mb-1">
@@ -1140,10 +1226,47 @@
                         </div>
                         ` : ''}
                     </div>
-                    <input type="text" data-kwarg-name="${kwarg.name}" value="${defaultVal}" placeholder="${exampleText}" class="kwarg-input w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm">
+                    <input type="text" data-kwarg-name="${kwarg.name}" value="${defaultVal}" placeholder="${exampleText}" 
+                           class="subtask-kwarg-input w-full bg-[#0d1117] border border-[#30363d] rounded p-1.5 text-white text-sm">
                 `;
-                container.appendChild(wrapper);
+                argsContainer.appendChild(wrapper);
             });
+        }
+
+        function collectSubtasks() {
+            const rows = document.querySelectorAll('.subtask-row');
+            const subtasks = [];
+            
+            rows.forEach(row => {
+                const funcSelect = row.querySelector('.subtask-func');
+                const delayInput = row.querySelector('.subtask-delay');
+                const descInput = row.querySelector('.subtask-desc');
+                
+                if (!funcSelect || !funcSelect.value) return;
+                
+                const argsInputs = row.querySelectorAll('.subtask-arg-input');
+                const args = [];
+                argsInputs.forEach(input => args.push(input.value));
+                
+                const kwargsInputs = row.querySelectorAll('.subtask-kwarg-input');
+                const kwargs = {};
+                kwargsInputs.forEach(input => {
+                    const name = input.getAttribute('data-kwarg-name');
+                    if (name && input.value.trim() !== '') {
+                        kwargs[name] = input.value;
+                    }
+                });
+                
+                subtasks.push({
+                    function: funcSelect.value,
+                    args: args,
+                    kwargs: kwargs,
+                    delay_minutes: parseFloat(delayInput.value) || 0,
+                    description: descInput.value.trim()
+                });
+            });
+            
+            return subtasks;
         }
 
         async function saveTask(e) {
@@ -1199,37 +1322,29 @@
 
             endDateInput.classList.remove('border-red-500', 'focus:border-red-500');
             endDateInput.classList.add('border-[#30363d]');
-            const argsInputs = document.querySelectorAll('.arg-input');
-            let argsList = [];
-            argsInputs.forEach(input => {
-                argsList.push(input.value);
-            });
-
-            const kwargInputs = document.getElementById('argsContainer').querySelectorAll('.kwarg-input');            
-            let kwargsObj = {};
-            kwargInputs.forEach(input => {
-                const name = input.getAttribute('data-kwarg-name');
-                if (name) {
-                    kwargsObj[name] = input.value;
-                }
-            });
-
+            
+            const subtasks = collectSubtasks();
+            if (subtasks.length === 0) {
+                alert("Error: A task must contain at least one subtask with a selected function.");
+                return;
+            }
+            
             const currentTask = tasksData.find(t => t.id === selectedTaskId) || {};
 
             let payload = {
                 id: id,
-                function: document.getElementById('t_func').value,
+                function: subtasks[0].function,
                 description: document.getElementById('t_desc').value,
                 trigger_type: trigger,
                 temporary: t_temp,
                 cron: null,
                 date: null,
-                args: argsList,
-                kwargs: kwargsObj,
+                subtasks: subtasks,
                 state: currentTask.state || "active",
                 status: currentTask.status || "active",
                 skip_next: currentTask.skip_next || [],
-                hidden: currentTask.hidden || ""
+                hidden: currentTask.hidden || "",
+                theme: document.getElementById('t_theme').value
             };
 
             if (trigger === 'cron') {
