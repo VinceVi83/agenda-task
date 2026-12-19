@@ -1,4 +1,4 @@
-"""Pytest wiring for the agenda-task suite: progress bar, per-test perf logs, warnings filter, server fixture."""
+"""Pytest wiring for the agenda-task suite: progress bar, per-test perf logs, warnings filter, server fixture, failure screenshots."""
 
 import sys
 import time
@@ -43,3 +43,23 @@ def pytest_runtest_call(item):
     duration = time.perf_counter() - start
     with open(CFG_PERF_LOG_PATH.format(item.name), "w") as f:
         f.write(f"{duration:.2f}")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    # Failure-only visual feedback for the GUI suite: snapshot the Playwright page.
+    outcome = yield
+    report = outcome.get_result()
+    if report.when == 'call' and report.failed:
+        page = item.funcargs.get('page')
+        if page is not None:
+            try:
+                from .test_gui import CFG_ARTIFACTS_DIR
+            except ImportError:
+                from test_gui import CFG_ARTIFACTS_DIR
+            shots_dir = CFG_ARTIFACTS_DIR / 'screenshots'
+            shots_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                page.screenshot(path=str(shots_dir / f'{item.name}.png'), full_page=True)
+            except Exception as exc:
+                print(f'[gui] Failure screenshot failed for {item.name}: {exc}')

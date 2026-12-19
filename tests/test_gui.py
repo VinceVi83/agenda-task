@@ -78,6 +78,8 @@ def page(gui_server):
     videos_dir.mkdir(parents=True, exist_ok=True)
     for old_video in videos_dir.glob('*.webm'):
         old_video.unlink()
+    for old_shot in (CFG_ARTIFACTS_DIR / 'screenshots').glob('*.png'):
+        old_shot.unlink()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         # Tall viewport: the task modal is taller than the default 720p window.
@@ -95,18 +97,6 @@ def page(gui_server):
         if video_path:
             print(f'\n[gui] Suite video: {video_path}')
             print(f"[gui] Screenshots: {CFG_ARTIFACTS_DIR / 'screenshots'}")
-
-
-@pytest.fixture(autouse=True)
-def visual_feedback(request, page):
-    # Keep a per-test full-page screenshot as visual feedback for every run.
-    yield
-    try:
-        shots_dir = CFG_ARTIFACTS_DIR / 'screenshots'
-        shots_dir.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(shots_dir / f'{request.node.name}.png'), full_page=True)
-    except Exception as exc:
-        print(f'\n[gui] Screenshot failed for {request.node.name}: {exc}')
 
 
 def _api_task(gui_server, task_id):
