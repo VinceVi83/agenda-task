@@ -1,5 +1,6 @@
 """GUI tests: Playwright drives the test-mode agenda-task instance like a real user."""
 
+import json
 import subprocess
 import sys
 import time
@@ -16,9 +17,9 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 try:
-    from .testmode_server import CFG_TEST_PORT, seed_tasks_json
+    from .testmode_server import CFG_TEST_BASE_DIR, CFG_TEST_PORT, seed_tasks_json
 except ImportError:
-    from testmode_server import CFG_TEST_PORT, seed_tasks_json
+    from testmode_server import CFG_TEST_BASE_DIR, CFG_TEST_PORT, seed_tasks_json
 
 BAR_OPTIONS = {"title": "gui", "cell_width": 3}
 
@@ -29,7 +30,11 @@ CFG_SERVER_READY_RETRIES = 90
 CFG_HTTP_TIMEOUT = 10
 CFG_SEED_IDS = ['gui_theme1_demo', 'gui_theme2_demo', 'gui_hide_demo',
                 'gui_legacy_hidden', 'gui_plain_demo', 'gui_complex_demo']
+CFG_TASKS_JSON_PATH = CFG_TEST_BASE_DIR / 'tasks.json'
 CFG_FUNCTION = 'mcp_server.write_file_task'
+CFG_ONESHOT_LEAD_SECONDS = 30
+CFG_CLEANUP_TIMEOUT = 150
+CFG_CLEANUP_POLL_SECONDS = 2
 CFG_THEME1_BORDER = 'rgb(163, 113, 247)'
 CFG_THEME2_BORDER = 'rgb(57, 197, 207)'
 
@@ -86,6 +91,29 @@ def _api_task(gui_server, task_id):
     resp = requests.get(f'{gui_server}/tasks', timeout=CFG_HTTP_TIMEOUT)
     tasks = resp.json().get('tasks', [])
     return next((t for t in tasks if t['id'] == task_id), None)
+
+
+def _json_tasks():
+    return json.loads(CFG_TASKS_JSON_PATH.read_text(encoding='utf-8'))
+
+
+def _json_task(task_id):
+    return next((t for t in _json_tasks() if t.get('id') == task_id), None)
+
+
+def _api_create(gui_server, task_id, trigger_type, **extra):
+    payload = {
+        'id': task_id,
+        'function': CFG_FUNCTION,
+        'trigger_type': trigger_type,
+        'args': [f'/tmp/{task_id}.txt', f'created by {task_id}'],
+        'status': 'active',
+        'state': 'active',
+        'skip_next': [],
+    }
+    payload.update(extra)
+    resp = requests.post(f'{gui_server}/tasks', json=payload, timeout=CFG_HTTP_TIMEOUT)
+    assert resp.status_code == 200, f'API task creation failed: {resp.status_code} {resp.text}'
 
 
 def _list_row_ids(page):
@@ -226,7 +254,241 @@ def test_pause_resume_via_ui(page, gui_server):
     page.locator(pause_selector).click()
     page.wait_for_function('tasksData.find(t => t.id === "gui_theme2_demo").status === "pause"')
     assert _api_task(gui_server, 'gui_theme2_demo')['status'] == 'pause'
+    assert _json_task('gui_theme2_demo')['status'] == 'pause'
 
     page.locator(pause_selector).click()  # icon flipped to resume
     page.wait_for_function('tasksData.find(t => t.id === "gui_theme2_demo").status === "active"')
     assert _api_task(gui_server, 'gui_theme2_demo')['status'] == 'active'
+    assert _json_task('gui_theme2_demo')['status'] == 'active'
+
+
+def test_create_oneshot_task_via_modal_json(page, gui_server):
+    # One-shot creation through the modal, verified in tasks.json without executing anything.
+    task_id = f'gui_oneshot_{str(uuid.uuid4())[:8]}'
+    target_date = (datetime.now() + timedelta(days=3)).strftime('%Y-%m-%d')
+    page.locator('header button').click()
+    expect(page.locator('#t_trigger')).to_have_value('cron')
+    page.locator('#t_id').fill(task_id)
+    page.locator('#t_desc').fill('One-shot via Playwright')
+    page.locator('#t_trigger').select_option('date')
+    expect(page.locator('#cronFields')).to_be_hidden()
+    expect(page.locator('#dateFields')).to_be_visible()
+    page.locator('#t_date').fill(f'{target_date}T10:30')
+    rows = page.locator('.subtask-row')
+    rows.nth(0).locator('.subtask-func').select_option(CFG_FUNCTION)
+    args0 = rows.nth(0).locator('.subtask-arg-input')
+    args0.nth(0).fill(f'/tmp/{task_id}.txt')
+    args0.nth(1).fill('oneshot from ui')
+    page.locator('#modalForm button[type="submit"]').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
+    page.wait_for_function(f'tasksData.some(t => t.id === "{task_id}")')
+
+    task = _json_task(task_id)
+    assert task is not None, 'One-shot created through the UI is missing from tasks.json'
+    assert task['trigger_type'] == 'date'
+    assert task['run_date'] == f'{target_date}T10:30:00'
+    assert task['cron'] is None
+    assert task['function'] == CFG_FUNCTION
+    assert task['subtasks'][0]['args'] == [f'/tmp/{task_id}.txt', 'oneshot from ui']
+    assert task['status'] == 'active'
+    assert task['theme'] == ''
+    next_exec = requests.get(f'{gui_server}/tasks/{task_id}/next-execution', timeout=CFG_HTTP_TIMEOUT).json()
+    assert next_exec['success'] and next_exec['next_execution'].startswith(f'{target_date}T10:30')
+    requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+
+
+def test_create_cron_task_via_modal_json(page, gui_server):
+    # Cron creation through the modal, verified in tasks.json and next-execution.
+    task_id = f'gui_cron_{str(uuid.uuid4())[:8]}'
+    page.locator('header button').click()
+    expect(page.locator('#cronFields')).to_be_visible()
+    expect(page.locator('#dateFields')).to_be_hidden()
+    page.locator('#t_id').fill(task_id)
+    page.locator('#t_desc').fill('Cron via Playwright')
+    page.locator('#c_min').fill('17')
+    page.locator('#c_hour').fill('4')
+    page.locator('#c_dow').fill('*')
+    rows = page.locator('.subtask-row')
+    rows.nth(0).locator('.subtask-func').select_option(CFG_FUNCTION)
+    args0 = rows.nth(0).locator('.subtask-arg-input')
+    args0.nth(0).fill(f'/tmp/{task_id}.txt')
+    args0.nth(1).fill('cron from ui')
+    page.locator('#modalForm button[type="submit"]').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
+    page.wait_for_function(f'tasksData.some(t => t.id === "{task_id}")')
+
+    task = _json_task(task_id)
+    assert task is not None, 'Cron task created through the UI is missing from tasks.json'
+    assert task['trigger_type'] == 'cron'
+    assert task['cron'] == {'minute': '17', 'hour': '4', 'day': '*', 'month': '*', 'day_of_week': '*'}
+    assert task['run_date'] is None
+    assert task['status'] == 'active'
+    next_exec = requests.get(f'{gui_server}/tasks/{task_id}/next-execution', timeout=CFG_HTTP_TIMEOUT).json()
+    assert next_exec['success'] and 'T04:17' in next_exec['next_execution']
+    requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+
+
+def test_skip_cron_occurrence_via_calendar(page, gui_server):
+    # Calendar skip button toggles skip_next; the API round-trip covers another number.
+    task_id = f'gui_skip_{str(uuid.uuid4())[:8]}'
+    _api_create(gui_server, task_id, 'cron',
+                cron={'minute': '30', 'hour': '7', 'day': '*', 'month': '*', 'day_of_week': '*'})
+    page.reload()
+    page.wait_for_function('typeof tasksData !== "undefined" && tasksData.length > 0')
+    page.locator('#tabCalBtn').click()
+    skip_btn = page.locator(f"button[onclick=\"skipTask('{task_id}', 0)\"]")
+    expect(skip_btn).to_be_visible()
+    skip_btn.click()
+    page.wait_for_function(f'tasksData.find(t => t.id === "{task_id}").skip_next.includes(0)')
+    assert _json_task(task_id)['skip_next'] == [0]
+    badge = page.locator(f'div[title="{task_id}"]').first.locator('xpath=preceding-sibling::div[1]')
+    expect(badge).to_contain_text('Skipped')
+
+    skip_btn.click()  # toggle: removes 0 from skip_next
+    page.wait_for_function(f'!tasksData.find(t => t.id === "{task_id}").skip_next.includes(0)')
+    assert _json_task(task_id)['skip_next'] == []
+
+    requests.post(f'{gui_server}/tasks/{task_id}/skip/2', timeout=CFG_HTTP_TIMEOUT)
+    assert _json_task(task_id)['skip_next'] == [2]
+    requests.delete(f'{gui_server}/tasks/{task_id}/skip/2', timeout=CFG_HTTP_TIMEOUT)
+    assert _json_task(task_id)['skip_next'] == []
+    requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+
+
+def test_cron_temporary_reschedule_via_modal(page, gui_server):
+    # Temporary cron change: "Temporary" checkbox + end date route to /reschedule; Reset restores.
+    task_id = f'gui_resched_{str(uuid.uuid4())[:8]}'
+    _api_create(gui_server, task_id, 'cron',
+                cron={'minute': '10', 'hour': '5', 'day': '*', 'month': '*', 'day_of_week': '*'})
+    page.reload()
+    page.wait_for_function('typeof tasksData !== "undefined" && tasksData.length > 0')
+    page.locator('#tabListBtn').click()
+    edit_selector = f"#listTableBody button[onclick=\"openModal('edit', '{task_id}')\"]"
+    page.locator(edit_selector).click()
+    expect(page.locator('#modalTitle')).to_have_text('Edit Task')
+    expect(page.locator('#tempTaskContainer')).to_be_visible()
+    expect(page.locator('#t_temp')).not_to_be_checked()
+    expect(page.locator('#endDateContainer')).to_be_hidden()
+    expect(page.locator('#resetRescheduleBtn')).to_be_hidden()
+    expect(page.locator('#c_min')).to_have_value('10')
+
+    now = datetime.now()
+    end_input = (now + timedelta(days=2)).strftime('%Y-%m-%d')
+    expected_end = (now + timedelta(days=3)).strftime('%Y-%m-%d') + 'T00:00:00'
+    page.locator('#t_temp').check()
+    expect(page.locator('#endDateContainer')).to_be_visible()
+    page.locator('#end_date').fill(end_input)
+    page.locator('#c_min').fill('20')
+    page.locator('#modalForm button[type="submit"]').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
+    page.wait_for_function(f'tasksData.find(t => t.id === "{task_id}").state === "rescheduled"')
+
+    task = _json_task(task_id)
+    assert task['state'] == 'rescheduled'
+    assert task['cron'] == {'minute': '20', 'hour': '5', 'day_of_week': '*'}
+    assert task['cron_original'] == {'minute': '10', 'hour': '5', 'day': '*', 'month': '*', 'day_of_week': '*'}
+    assert task['end_date'] == expected_end
+
+    # Reopening shows the Reset button and the locked temporary state; Reset restores the original cron.
+    page.locator(edit_selector).click()
+    expect(page.locator('#resetRescheduleBtn')).to_be_visible()
+    expect(page.locator('#t_temp')).to_be_checked()
+    expect(page.locator('#t_temp')).to_be_disabled()
+    expect(page.locator('#end_date')).to_have_value((now + timedelta(days=3)).strftime('%Y-%m-%d'))
+    page.locator('#resetRescheduleBtn').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
+    page.wait_for_function(f'tasksData.find(t => t.id === "{task_id}").state === "active"')
+
+    task = _json_task(task_id)
+    assert task['cron'] == {'minute': '10', 'hour': '5', 'day': '*', 'month': '*', 'day_of_week': '*'}
+    assert task['cron_original'] == {}
+    assert task['state'] == 'active'
+    assert 'end_date' not in task
+    requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+
+
+def test_cron_permanent_edit_via_modal(page, gui_server):
+    # Permanent cron edit through the modal (PUT), without the temporary checkbox.
+    task_id = f'gui_perm_{str(uuid.uuid4())[:8]}'
+    _api_create(gui_server, task_id, 'cron',
+                cron={'minute': '11', 'hour': '6', 'day': '*', 'month': '*', 'day_of_week': '*'})
+    page.reload()
+    page.wait_for_function('typeof tasksData !== "undefined" && tasksData.length > 0')
+    page.locator('#tabListBtn').click()
+    edit_selector = f"#listTableBody button[onclick=\"openModal('edit', '{task_id}')\"]"
+    page.locator(edit_selector).click()
+    expect(page.locator('#c_min')).to_have_value('11')
+    expect(page.locator('#c_hour')).to_have_value('6')
+    expect(page.locator('#c_dow')).to_have_value('*')
+    expect(page.locator('#t_temp')).to_be_visible()
+    expect(page.locator('#t_temp')).not_to_be_checked()
+
+    page.locator('#c_min').fill('45')
+    page.locator('#c_dow').fill('mon')
+    page.locator('#modalForm button[type="submit"]').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
+    page.wait_for_function(f'tasksData.find(t => t.id === "{task_id}").cron.minute === "45"')
+
+    task = _json_task(task_id)
+    assert task['cron'] == {'minute': '45', 'hour': '6', 'day': '*', 'month': '*', 'day_of_week': 'mon'}
+    assert task['trigger_type'] == 'cron'
+    assert task['state'] == 'active'
+    assert task.get('end_date') is None
+    assert 'cron_original' not in task
+    assert task['subtasks'][0]['function'] == CFG_FUNCTION
+    requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+
+
+def test_oneshot_run_date_change_via_modal(page, gui_server):
+    # Change the execution date of a one-shot through the edit modal (PUT).
+    task_id = f'gui_oneshot_edit_{str(uuid.uuid4())[:8]}'
+    now = datetime.now()
+    old_date = (now + timedelta(days=3)).strftime('%Y-%m-%d') + 'T09:00:00'
+    new_date = (now + timedelta(days=5)).strftime('%Y-%m-%d') + 'T18:30'
+    _api_create(gui_server, task_id, 'date', run_date=old_date)
+    page.reload()
+    page.wait_for_function('typeof tasksData !== "undefined" && tasksData.length > 0')
+    page.locator('#tabListBtn').click()
+    edit_selector = f"#listTableBody button[onclick=\"openModal('edit', '{task_id}')\"]"
+    page.locator(edit_selector).click()
+    expect(page.locator('#t_trigger')).to_have_value('date')
+    expect(page.locator('#t_trigger')).to_be_disabled()
+    expect(page.locator('#tempTaskContainer')).to_be_hidden()
+    expect(page.locator('#t_date')).to_have_value(old_date[:16])
+
+    page.locator('#t_date').fill(new_date)
+    page.locator('#modalForm button[type="submit"]').click()
+    expect(page.locator('#taskModal')).to_be_hidden()
+    page.wait_for_function(f'tasksData.find(t => t.id === "{task_id}").run_date.startsWith("{new_date[:10]}")')
+
+    task = _json_task(task_id)
+    assert task['run_date'] == new_date[:10] + 'T18:30:00'
+    assert task['trigger_type'] == 'date'
+    assert task['cron'] is None
+    assert task['subtasks'][0]['args'] == [f'/tmp/{task_id}.txt', f'created by {task_id}']
+    requests.delete(f'{gui_server}/tasks/{task_id}', timeout=CFG_HTTP_TIMEOUT)
+
+
+def test_oneshot_cleanup_after_execution(page, gui_server):
+    # A one-shot must disappear from tasks.json on its own right after execution — no manual delete.
+    task_id = f'gui_cleanup_{str(uuid.uuid4())[:8]}'
+    filepath = f'/tmp/{task_id}.txt'
+    run_date = (datetime.now() + timedelta(seconds=CFG_ONESHOT_LEAD_SECONDS)).replace(microsecond=0).isoformat()
+    _api_create(gui_server, task_id, 'date', run_date=run_date)
+    assert _json_task(task_id) is not None, 'One-shot missing from tasks.json right after creation'
+
+    page.reload()
+    page.wait_for_function(f'tasksData.some(t => t.id === "{task_id}")')
+
+    deadline = time.time() + CFG_CLEANUP_TIMEOUT
+    cleaned = False
+    while time.time() < deadline:
+        if _json_task(task_id) is None:
+            cleaned = True
+            break
+        time.sleep(CFG_CLEANUP_POLL_SECONDS)
+    assert cleaned, f'One-shot {task_id} stayed in tasks.json after execution (no self-cleanup)'
+    assert _api_task(gui_server, task_id) is None
+    assert Path(filepath).exists(), 'One-shot did not run before cleanup: side-effect file missing'
+    remaining = sorted(t['id'] for t in _json_tasks())
+    assert remaining == sorted(CFG_SEED_IDS), f'Unexpected tasks.json content after cleanup: {remaining}'

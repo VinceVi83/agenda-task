@@ -11,7 +11,7 @@ Integration suite for the scheduler API plus a stdlib selftest. See [`../README.
 | `python tests/run_tests.py 6` | Single test by number (1-8) |
 | `python tests/run_tests.py -p` | All tests in parallel against one shared API process |
 | `python common/tests/test_all.py` | Master runner: discovers every part under one fractional bar |
-| `python -m pytest tests/test_gui.py --disable-server-fixture` | 8 Playwright GUI tests against the isolated test-mode instance (port 9510) |
+| `python -m pytest tests/test_gui.py --disable-server-fixture` | 15 Playwright GUI tests against the isolated test-mode instance (port 9510) |
 | `python tests/testmode_server.py` | Manual test-mode instance: browse `http://127.0.0.1:9510/gui` (Ctrl-C to stop) |
 
 When an API is already running on `system.port`, bypass the fixture:
@@ -66,7 +66,32 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 | 5 | `test_create_task_via_modal` | Add modal: id, description, date trigger, theme, 2 subtasks with args and delay, Save |
 | 6 | `test_edit_theme_roundtrip` | Edit modal prefills theme, change it, Save, restore |
 | 7 | `test_delete_task_via_ui` | Delete button + confirm dialog |
-| 8 | `test_pause_resume_via_ui` | Pause then resume buttons, status verified through the API |
+| 8 | `test_pause_resume_via_ui` | Pause then resume buttons, status verified through the API and tasks.json |
+| 9 | `test_create_oneshot_task_via_modal_json` | One-shot creation (date trigger): tasks.json block + next-execution |
+| 10 | `test_create_cron_task_via_modal_json` | Cron creation: cron block + next-execution in tasks.json |
+| 11 | `test_skip_cron_occurrence_via_calendar` | Calendar ⏭️ toggles skip_next, Skipped badge, API skip round-trip |
+| 12 | `test_cron_temporary_reschedule_via_modal` | Temporary checkbox + end date → reschedule; Reset restores the original cron |
+| 13 | `test_cron_permanent_edit_via_modal` | Permanent cron edit (minute, day of week) via PUT |
+| 14 | `test_oneshot_run_date_change_via_modal` | One-shot execution date changed via the edit modal |
+| 15 | `test_oneshot_cleanup_after_execution` | One-shot self-removes from tasks.json right after execution |
+
+### Scenario coverage (tasks.json verified)
+
+The lifecycle tests read `~/Documents/agenda-task-test/tasks.json` directly (`_json_task` helper);
+nothing touches the production config, and the one-shot of test 15 only runs the harmless
+`/tmp` writer function — verification needs no real execution side effects.
+
+| Scenario | Test |
+|---|---|
+| Create a one-shot task (date trigger) | 9 |
+| Create a cron task | 10 |
+| Pause / resume | 8 |
+| Skip a cron occurrence (calendar ⏭️ + API) | 11 |
+| Temporary cron change (reschedule + end date) | 12 |
+| Reset a temporary cron change | 12 |
+| Permanent cron change | 13 |
+| Change a one-shot execution date | 14 |
+| One-shot cleanup after execution (no manual delete) | 15 |
 
 ## Conventions
 
