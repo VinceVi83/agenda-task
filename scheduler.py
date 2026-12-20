@@ -3,6 +3,7 @@
 import asyncio
 import ast
 import copy
+import importlib
 import inspect
 import json
 import logging
@@ -608,6 +609,23 @@ class scheduler:
             module_name = func_meta["module_name"]
             function_name = func_meta["function_name"]
             class_name = func_meta.get("class_name")
+            # common/ modules are already imported in-process: direct call avoids ConfManager re-init log noise.
+            if Path(module_path).name == 'common':
+                try:
+                    module = importlib.import_module(f"common.{module_name}")
+                except ImportError:
+                    module = None
+                if module is not None:
+                    try:
+                        target = getattr(module, class_name) if class_name else module
+                        logger.info(f"Executing job {task_id} ({function_full_name}) in-process...")
+                        result = getattr(target, function_name)(*args, **kwargs)
+                        logger.info(f"{function_full_name} executed successfully.")
+                        self._handle_task_success(task, result)
+                    except Exception as e:
+                        logger.error(f"Error during in-process execution of {function_full_name}: {e}", exc_info=True)
+                        self._handle_task_failure(task, str(e))
+                    return
             if class_name:
                 func_ref = f"getattr(getattr({module_name}, '{class_name}'), '{function_name}')"
             else:
