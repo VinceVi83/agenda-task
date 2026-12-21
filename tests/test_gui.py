@@ -506,7 +506,9 @@ def test_oneshot_cleanup_after_execution(page, gui_server):
 
 
 def test_modal_save_reachable_on_short_screen(page, gui_server):
-    # Regression: on a 720p screen the modal card must scroll internally so Save stays clickable.
+    # On a 720p screen the modal pins its header and its Save/Cancel footer:
+    # only #modalFormBody scrolls, so both buttons stay visible and clickable
+    # without scrolling even when the form overflows (many subtask rows).
     task_id = f'gui_short_{str(uuid.uuid4())[:8]}'
     page.set_viewport_size({'width': 1280, 'height': 720})
     try:
@@ -516,18 +518,37 @@ def test_modal_save_reachable_on_short_screen(page, gui_server):
         page.locator('#t_trigger').select_option('date')
         page.locator('#t_date').fill((datetime.now() + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'))
         rows = page.locator('.subtask-row')
+        expect(rows).to_have_count(1)
         rows.nth(0).locator('.subtask-func').fill(CFG_FUNCTION)
-        page.locator('button:has-text("Add Subtask")').click()
-        expect(rows).to_have_count(2)
-        rows.nth(1).locator('.subtask-func').fill(CFG_FUNCTION)
-        # Required args must be filled: empty ones block the save with a red border.
         args_r0 = rows.nth(0).locator('.subtask-arg-input')
         args_r0.nth(0).fill(f'/tmp/{task_id}_a.txt')
         args_r0.nth(1).fill('short screen a')
-        args_r1 = rows.nth(1).locator('.subtask-arg-input')
-        args_r1.nth(0).fill(f'/tmp/{task_id}_b.txt')
-        args_r1.nth(1).fill('short screen b')
-        page.locator('#modalForm button[type="submit"]').click()  # times out before the fix
+        # Overflow the form body: rows left with an empty function are ignored by
+        # validateModalForm()/collectSubtasks(), they only push the layout down.
+        for _ in range(4):
+            page.locator('button:has-text("Add Subtask")').click()
+        expect(rows).to_have_count(5)
+        body = page.locator('#modalFormBody')
+        assert body.evaluate('el => el.scrollHeight > el.clientHeight'), \
+            'form body should overflow on a 720p viewport'
+        # Save and Cancel sit inside the viewport without any scrolling.
+        for label, selector in (('Save', '#modalForm button[type="submit"]'),
+                                ('Cancel', '#modalForm button:has-text("Cancel")')):
+            box = page.locator(selector).bounding_box()
+            assert box is not None, f'{label} button has no bounding box'
+            assert 0 <= box['y'] and box['y'] + box['height'] <= 720, \
+                f'{label} button outside the 720p viewport: {box}'
+        # Scrolling the body leaves the pinned footer exactly where it was.
+        save_selector = '#modalForm button[type="submit"]'
+        box_before = page.locator(save_selector).bounding_box()
+        body.evaluate('el => el.scrollTop = el.scrollHeight')
+        assert body.evaluate('el => el.scrollTop') > 0, 'form body did not scroll'
+        box_after = page.locator(save_selector).bounding_box()
+        assert abs(box_after['y'] - box_before['y']) < 1, \
+            f'footer moved while scrolling the body: {box_before} -> {box_after}'
+        expect(page.locator('#modalTitle')).to_be_visible()  # header stays pinned too
+        # Save is clickable as-is and creates the task.
+        page.locator(save_selector).click()
         expect(page.locator('#taskModal')).to_be_hidden()
         page.wait_for_function(f'tasksData.some(t => t.id === "{task_id}")')
         assert _api_task(gui_server, task_id) is not None
@@ -696,8 +717,9 @@ def test_utils_method_execution(gui_server):
     # A one-shot on a Utils static method runs through the class-aware dispatch and self-cleans.
     task_id = f'gui_utils_{str(uuid.uuid4())[:8]}'
     run_date = (datetime.now() + timedelta(seconds=CFG_UTILS_LEAD_SECONDS)).replace(microsecond=0).isoformat()
+    # get_server_ip takes no positional args: drop the write_file_task defaults from _api_create.
     _api_create(gui_server, task_id, 'date', run_date=run_date,
-                function='conf_manager.Utils.get_server_ip')
+                function='conf_manager.Utils.get_server_ip', args=[])
     assert _json_task(task_id) is not None
     deadline = time.time() + CFG_CLEANUP_TIMEOUT
     cleaned = False

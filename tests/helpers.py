@@ -102,6 +102,16 @@ def fastapi_server(request):
         yield
         return
 
+    # A live agenda-task API on the configured port is reused as-is (README: bypass the fixture);
+    # starting a second instance would die on bind.
+    try:
+        if requests.get(f'{API_BASE_URL}/', timeout=1, verify=False).status_code == 200:
+            print(f'[helpers] Port {cfg.common.agenda_task.port} already serves: tests run against the live API')
+            yield
+            return
+    except requests.RequestException:
+        pass
+
     parent_tasks_json = os.path.join(PARENT_DIR, TASKS_JSON)
     backup_file = None
     if os.path.exists(parent_tasks_json):
@@ -116,7 +126,7 @@ def fastapi_server(request):
         server_log.close()
         restore_tasks_json(backup_file, parent_tasks_json)
         process.kill()
-        pytest.exit("Server process terminated unexpectedly")
+        pytest.exit(f"Server process terminated unexpectedly; see {CFG_SERVER_LOG_PATH}")
     ready = False
     for _ in range(CFG_SERVER_READY_RETRIES):
         try:

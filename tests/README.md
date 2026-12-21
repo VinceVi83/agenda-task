@@ -11,7 +11,7 @@ Integration suite for the scheduler API plus a stdlib selftest. See [`../README.
 | `python tests/run_tests.py 6` | Single test by number (1-8) |
 | `python tests/run_tests.py -p` | All tests in parallel against one shared API process |
 | `python common/tests/test_all.py` | Master runner: discovers every part under one fractional bar |
-| `python -m pytest tests/test_gui.py --disable-server-fixture` | 21 Playwright GUI tests against the isolated test-mode instance (port 9510) |
+| `python -m pytest tests/test_gui.py --disable-server-fixture` | 23 Playwright GUI tests against the isolated test-mode instance (port 9510) |
 | `python tests/testmode_server.py` | Manual test-mode instance: browse `http://127.0.0.1:9510/gui` (Ctrl-C to stop) |
 
 When an API is already running on `system.port`, bypass the fixture:
@@ -51,7 +51,7 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 | Item | Detail |
 |---|---|
 | Dependency | `playwright` in the shared venv + `playwright install chromium` |
-| Viewport | 1440x1600: the task modal is taller than a 720p window and has no scroll on short screens |
+| Viewport | 1440x1600: the task modal form overflows a 720p window; its body scrolls between the pinned header and the pinned Save/Cancel footer (short-screen layout covered by test 16) |
 | Side effect | The app's STT file server binds hardcoded port 9501 while test mode runs |
 | Flag | Use `--disable-server-fixture` when an API instance already runs on `system.port` |
 
@@ -74,12 +74,14 @@ python -m pytest tests/test_integration.py --disable-server-fixture
 | 13 | `test_cron_permanent_edit_via_modal` | Permanent cron edit (minute, day of week) via PUT |
 | 14 | `test_oneshot_run_date_change_via_modal` | One-shot execution date changed via the edit modal |
 | 15 | `test_oneshot_cleanup_after_execution` | One-shot self-removes from tasks.json right after execution |
-| 16 | `test_modal_save_reachable_on_short_screen` | 720p viewport: modal scrolls internally, Save stays clickable |
-| 17 | `test_add_and_delete_user_theme_via_manager` | Theme manager: add a user theme (filter option, red card), delete → tasks fall back to no theme |
-| 18 | `test_themes_api_validation` | /themes contract: 400 validation, built-in protection, 404 unknown |
-| 19 | `test_utils_methods_discovered` | Utils static methods indexed with signatures, selectable in the modal |
-| 20 | `test_utils_method_execution` | One-shot on `conf_manager.Utils.get_server_ip` runs and self-cleans |
-| 21 | `test_func_filter_dropdown` | Function field: substring filter, dropdown click + Enter select, outside-click close |
+| 16 | `test_modal_save_reachable_on_short_screen` | 720p viewport: header and Save/Cancel footer stay pinned, only the form body scrolls |
+| 17 | `test_save_blocked_when_required_arg_empty` | Required subtask args enforced: red border + inline message until filled |
+| 18 | `test_subtask_reorder_via_drag` | ⠿ handle drag & drop reorders subtask rows; Remove and Cancel still work |
+| 19 | `test_add_and_delete_user_theme_via_manager` | Theme manager: add a user theme (filter option, red card), delete → tasks fall back to no theme |
+| 20 | `test_themes_api_validation` | /themes contract: 400 validation, built-in protection, 404 unknown |
+| 21 | `test_utils_methods_discovered` | Utils static methods indexed with signatures, selectable in the modal |
+| 22 | `test_utils_method_execution` | One-shot on `conf_manager.Utils.get_server_ip` runs and self-cleans |
+| 23 | `test_func_filter_dropdown` | Function field: substring filter, dropdown click + Enter select, outside-click close |
 
 ### Scenario coverage (tasks.json verified)
 
@@ -98,8 +100,10 @@ nothing touches the production config, and the one-shot of test 15 only runs the
 | Permanent cron change | 13 |
 | Change a one-shot execution date | 14 |
 | One-shot cleanup after execution (no manual delete) | 15 |
-| Add / delete user themes (manager modal + API) | 17, 18 |
-| Select / execute a Utils method (`conf_manager.Utils.*` task) | 19, 20 |
+| Add / delete user themes (manager modal + API) | 19, 20 |
+| Select / execute a Utils method (`conf_manager.Utils.*` task) | 21, 22 |
+| Required subtask arg blocks the save until filled | 17 |
+| Reorder subtask rows by dragging | 18 |
 
 ### Visual feedback (artifacts)
 
