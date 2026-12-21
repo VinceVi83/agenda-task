@@ -600,37 +600,55 @@ class scheduler:
 
     def _execute_task_wrapper_simple(self, task: dict):
         function_full_name = task.get("function")
+        func_meta = self.functions.get(function_full_name)
+        if not func_meta or func_meta.get("is_mcp_server") or not func_meta.get("module_path"):
+            return
+        if not self._execute_in_process(func_meta, task):
+            self._execute_in_subprocess(func_meta, task)
+
+    # Project-shipped scripts are importable in-process (no subprocess re-init log noise); external ones keep isolation.
+    def _execute_in_process(self, func_meta: dict, task: dict) -> bool:
+        project_root = Path(__file__).resolve().parent
+        script_dir = Path(func_meta["module_path"]).resolve()
+        module_name = func_meta["module_name"]
+        if script_dir == (project_root / "common").resolve():
+            in_process_module = f"common.{module_name}"
+        elif script_dir == project_root:
+            in_process_module = module_name
+        else:
+            return False
+        try:
+            module = importlib.import_module(in_process_module)
+        except Exception:
+            return False
+        function_full_name = task.get("function")
+        function_name = func_meta["function_name"]
+        class_name = func_meta.get("class_name")
+        try:
+            target = getattr(module, class_name) if class_name else module
+            logger.info(f"Executing job {task.get('id')} ({function_full_name}) in-process...")
+            result = getattr(target, function_name)(*(task.get("args", [])), **(task.get("kwargs", {})))
+            logger.info(f"{function_full_name} executed successfully.")
+            self._handle_task_success(task, result)
+        except Exception as e:
+            logger.error(f"Error during in-process execution of {function_full_name}: {e}", exc_info=True)
+            self._handle_task_failure(task, str(e))
+        return True
+
+    def _execute_in_subprocess(self, func_meta: dict, task: dict):
+        function_full_name = task.get("function")
         args = task.get("args", [])
         kwargs = task.get("kwargs", {})
         task_id = task.get("id")
-        func_meta = self.functions.get(function_full_name)
-        if func_meta and not func_meta.get("is_mcp_server") and func_meta.get("module_path"):
-            module_path = func_meta["module_path"]
-            module_name = func_meta["module_name"]
-            function_name = func_meta["function_name"]
-            class_name = func_meta.get("class_name")
-            # common/ modules are already imported in-process: direct call avoids ConfManager re-init log noise.
-            if Path(module_path).name == 'common':
-                try:
-                    module = importlib.import_module(f"common.{module_name}")
-                except ImportError:
-                    module = None
-                if module is not None:
-                    try:
-                        target = getattr(module, class_name) if class_name else module
-                        logger.info(f"Executing job {task_id} ({function_full_name}) in-process...")
-                        result = getattr(target, function_name)(*args, **kwargs)
-                        logger.info(f"{function_full_name} executed successfully.")
-                        self._handle_task_success(task, result)
-                    except Exception as e:
-                        logger.error(f"Error during in-process execution of {function_full_name}: {e}", exc_info=True)
-                        self._handle_task_failure(task, str(e))
-                    return
-            if class_name:
-                func_ref = f"getattr(getattr({module_name}, '{class_name}'), '{function_name}')"
-            else:
-                func_ref = f"getattr({module_name}, '{function_name}')"
-            script_code = f"""
+        module_path = func_meta["module_path"]
+        module_name = func_meta["module_name"]
+        function_name = func_meta["function_name"]
+        class_name = func_meta.get("class_name")
+        if class_name:
+            func_ref = f"getattr(getattr({module_name}, '{class_name}'), '{function_name}')"
+        else:
+            func_ref = f"getattr({module_name}, '{function_name}')"
+        script_code = f"""
 import sys
 import os
 import json
@@ -645,24 +663,24 @@ import {module_name}
 func = {func_ref}
 func(*{args}, **{kwargs})
 """
-            try:
-                logger.info(f"Executing job {task_id} ({function_full_name}) via isolated subprocess...")
-                process = subprocess.run(
-                    [sys.executable, "-c", script_code],
-                    cwd=module_path if module_path else os.getcwd(),
-                    capture_output=True,
-                    text=True,
-                    check=True
-                )
-                logger.info(f"{function_full_name} executed successfully.")
-                if process.stdout:
-                    logger.debug(f"Subprocess stdout: {process.stdout}")
-                self._handle_task_success(task, process.stdout)
-                return
-            except subprocess.CalledProcessError as e:
-                logger.error(f"Error during isolated execution of {function_full_name}:")
-                self._handle_task_failure(task, e.stderr)
-                return
+        try:
+            logger.info(f"Executing job {task_id} ({function_full_name}) via isolated subprocess...")
+            process = subprocess.run(
+                [sys.executable, "-c", script_code],
+                cwd=module_path if module_path else os.getcwd(),
+                capture_output=True,
+                text=True,
+                check=True
+            )
+            logger.info(f"{function_full_name} executed successfully.")
+            if process.stdout:
+                logger.debug(f"Subprocess stdout: {process.stdout}")
+            self._handle_task_success(task, process.stdout)
+            return
+        except subprocess.CalledProcessError as e:
+            logger.error(f"Error during isolated execution of {function_full_name}:")
+            self._handle_task_failure(task, e.stderr)
+            return
 
     def _create_cron_trigger(self, cron_params: Dict[str, str]) -> CronTrigger:
         try:
